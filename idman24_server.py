@@ -120,6 +120,11 @@ _WATCH_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in WATCH_WORD
 def detect_watch(title, summary=""):
     return bool(_WATCH_RX.search(((title or "") + " " + (summary or "")[:300]).lower()))
 
+SPOT_TOPICS = [
+    ("qayibov",  re.compile(r"(?<!\w)(?:qayıbov|qayibov|gayibov)")),
+    ("vasileva", re.compile(r"(?<!\w)(?:vasileva|vasilyeva)")),
+    ("cudo",     re.compile(r"(?<!\w)(?:cüdo|cudo|judo)")),
+]
 _HOT_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in HOT_WORDS) + ")")   # söz əvvəlindən ("bitirdi" ≠ "itirdi")
 _AZ_RX  = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in AZ_WORDS) + ")")
 
@@ -1437,6 +1442,18 @@ class H(BaseHTTPRequestHandler):
             items.sort(key=lambda x: x.get("date") or "", reverse=True)   # əvvəl tarixə görə
             items.sort(key=lambda x: (not x.get("pinned", False), not x.get("on_top", False),
                                       not x.get("watch_hot", False), not x.get("hot_fresh", False)))   # təzə qalmaqal xəbərləri yuxarı
+            # Əsas səhifədə həmişə: hər izlənən mövzu üzrə ən azı 1 qalmaqal xəbəri
+            spot, used = [], set()
+            day_n = datetime.now(timezone.utc).timetuple().tm_yday
+            fresh_cut = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+            for key, rx in SPOT_TOPICS:
+                cand = [i for i in items if i.get("hot") and i["id"] not in used
+                        and rx.search(((i.get("title") or "") + " " + (i.get("summary") or "")[:300]).lower())]
+                if not cand:
+                    continue
+                cand.sort(key=lambda x: x.get("date") or "", reverse=True)
+                pick = cand[0] if (cand[0].get("date") or "") > fresh_cut else cand[day_n % len(cand)]
+                used.add(pick["id"]); spot.append(pick["id"])
             feat = None
             fid = (FEATURED or {}).get("id")
             # Manşet seçimi də TOP_DAYS gündən sonra avtomatik düşür
@@ -1448,7 +1465,7 @@ class H(BaseHTTPRequestHandler):
                     feat = dict(FEATURED["item"]); feat["views"] = STATS.get(fid, {}).get("views", 0)
                     items.append(feat)   # siyahıdan düşsə belə açıla bilsin
             return self._send(200, {"updated": UPDATED, "categories": CATEGORIES, "items": items,
-                                    "featured": feat["id"] if feat else "", "build": BUILD})
+                                    "featured": feat["id"] if feat else "", "build": BUILD, "spot": spot})
         if u.path == "/api/ad":
             return self._send(200, AD)
         if u.path == "/api/poll":
@@ -2107,7 +2124,7 @@ footer{border-top:1px solid var(--line);text-align:center;padding:26px;color:var
 <div class="modal" id="adminModal" onclick="if(event.target===this)closeAdmin()"><div class="modal-box"><div id="adminInner"></div></div></div>
 <div class="dash" id="dash"><aside class="dashnav" id="dashNav"></aside><main class="dashmain" id="dashMain"></main></div>
 <script>
-const BUILD="__BUILD__";let FEATURED_ID="",FEAT_Q="";
+const BUILD="__BUILD__";let FEATURED_ID="",FEAT_Q="",SPOT=[];
 let CURRENT="Hamısı",SEARCH="",ALL=[],CATS=["Hamısı"],UPDATED=null,PW="",AD_DATA=null,POLL_DATA=null,FAV_EDIT=false;
 let FAVS=[];try{FAVS=JSON.parse(localStorage.getItem("idman24_favs")||"[]");}catch(e){FAVS=[];}
 function saveFavs(){try{localStorage.setItem("idman24_favs",JSON.stringify(FAVS));}catch(e){}}
@@ -2116,7 +2133,7 @@ function fmtTime(iso){if(!iso)return"";const d=new Date(iso),diff=(Date.now()-d)
  if(diff<60)return"indicə";if(diff<3600)return Math.floor(diff/60)+" dəq əvvəl";if(diff<86400)return Math.floor(diff/3600)+" saat əvvəl";
  if(diff<604800)return Math.floor(diff/86400)+" gün əvvəl";return d.toLocaleDateString("az-AZ",d.getFullYear()===new Date().getFullYear()?{day:"numeric",month:"long"}:{day:"numeric",month:"long",year:"numeric"});}
 async function load(){
-  try{const d=await (await fetch("/api/news")).json();ALL=d.items||[];CATS=d.categories||CATS;UPDATED=d.updated;FEATURED_ID=d.featured||"";
+  try{const d=await (await fetch("/api/news")).json();ALL=d.items||[];CATS=d.categories||CATS;UPDATED=d.updated;FEATURED_ID=d.featured||"";SPOT=d.spot||[];
     if(d.build&&d.build!==BUILD&&!sessionStorage.getItem("idman24_rl_"+d.build)){try{sessionStorage.setItem("idman24_rl_"+d.build,"1");}catch(e){}location.reload();return;}}
   catch(e){document.getElementById("status").textContent="Server ilə əlaqə yoxdur.";return;}
   try{AD_DATA=await (await fetch("/api/ad")).json();}catch(e){AD_DATA=null;}
@@ -2157,6 +2174,9 @@ function render(){if(CURRENT==="Əlaqə"){document.getElementById("hero").innerH
   const secTitle=CURRENT==="Hamısı"?"Son Xəbərlər":(CURRENT==="🔥 Qalmaqal"?"Qalmaqal və mənfi xəbərlər":(CURRENT==="📁 Dosye"?"Dosye — gimnastika, cüdo, nazirlik":CURRENT));
   let prefix="";
   if(CURRENT==="Hamısı"&&!SEARCH){
+    const sp=SPOT.map(find).filter(Boolean);
+    if(sp.length){prefix+=`<div class="section-h"><h2>🔥 Unudulmayan qalmaqallar</h2></div><div class="grid" style="margin-bottom:26px">${sp.map(cardHtml).join("")}</div>`;
+      const sid=new Set(sp.map(x=>x.id));rest=rest.filter(x=>!sid.has(x.id));}
     if(AD_DATA&&AD_DATA.active&&AD_DATA.image){prefix+=`<a class="adbanner" href="${esc(AD_DATA.link||'#')}" target="_blank" rel="noopener"><img src="${esc(AD_DATA.image)}" alt="reklam"><span class="adtag">Reklam</span></a>`;}
     prefix+=pollHtml();
     const trend=[...ALL].filter(x=>x.views>0).sort((a,b)=>b.views-a.views).slice(0,5);
