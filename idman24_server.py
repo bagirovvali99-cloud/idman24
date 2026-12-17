@@ -114,7 +114,7 @@ AZ_WORDS = ["azərbaycan","azərbaycanlı","milli","yığma","federasiya","afba"
 
 # İzləmə siyahısı: bu mövzular haqqında mənfi xəbərlər ən yuxarıda göstərilir
 WATCH_WORDS = ["gimnastika","gimnast","agf","qayıbov","qayibov","gayibov","vasileva","vasilyeva",
-    "cüdo","cudo","judo","cüdoçu","acf","natiq bağırov","natiq bagirov"]
+    "cüdo","cudo","judo","cüdoçu","acf","natiq bağırov","natiq bagirov","rəsullu","resullu"]
 _WATCH_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in WATCH_WORDS) + ")")
 
 def detect_watch(title, summary=""):
@@ -123,7 +123,7 @@ def detect_watch(title, summary=""):
 SPOT_TOPICS = [
     ("qayibov",  re.compile(r"(?<!\w)(?:qayıbov|qayibov|gayibov)")),
     ("vasileva", re.compile(r"(?<!\w)(?:vasileva|vasilyeva)")),
-    ("cudo",     re.compile(r"(?<!\w)(?:cüdo|cudo|judo)")),
+    ("cudo",     re.compile(r"(?<!\w)(?:cüdo|cudo|judo|rəsullu)")),
 ]
 _HOT_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in HOT_WORDS) + ")")   # söz əvvəlindən ("bitirdi" ≠ "itirdi")
 _AZ_RX  = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in AZ_WORDS) + ")")
@@ -555,6 +555,8 @@ DOS_BODY = {
     9: "Stopnarkotik.az APA-ya istinadən yazır ki, Mariana Vasileva gənclər və idman nazirinin müavini vəzifəsindən azad edilib.\n\n"
        "Saytın xatırlatdığına görə, bundan əvvəl Gimnastika Etikası Fondunun (GEF) İntizam Komissiyası bədii gimnastika üzrə Azərbaycan yığmasının sabiq baş məşqçisinə, hazırkı baş məşqçiyə, bir məşqçiyə və Azərbaycan Gimnastika Federasiyasına sanksiya tətbiq etmişdi. GEF-in məlumatında 2023-cü ildə gimnastlara qarşı fiziki və psixoloji zorakılıq iddiası ilə ittiham irəli sürüldüyü bildirilirdi.\n\n"
        "Həmin qərara əsasən, Vasileva 8 il müddətinə FIG-in himayəsi altında keçirilən tədbirlərdən kənarlaşdırılıb və ona ömürlük baş məşqçi vəzifəsi tutmaq qadağan edilib.\n\nTam mətn orijinal mənbədədir.",
+    22: "1news.az-ın rus dilində yazdığına görə, iki Azərbaycan idmançısı Astanada keçirilən görmə məhdudiyyətli idmançılar arasında cüdo (paracüdo) üzrə dünya çempionatı öncəsi tibbi təsnifatdan keçə bilməyib.\n\n"
+        "Sayt bildirir ki, Tokio-2020 Paralimpiya Oyunlarının qalibi Şahanə Hacıyevada görmə pozuntusu aşkar edilməyib və o, paracüdo yarışlarından ömürlük kənarlaşdırılıb. Əvvəl tam görmə qabiliyyəti olmayan kimi təsnif edilmiş Elnarə Nizamlının isə görmə qabiliyyətinin olduğu müəyyən edilib və o, başqa kateqoriyaya keçirilib.\n\nOrijinal mətn rus dilindədir; tam mətn mənbədədir.",
     10: "AzPolitika yazır ki, gənclər və idman nazirinin müavini Mariana Vasileva müvafiq sərəncamla vəzifəsindən azad olunub.\n\n"
         "Sayt xatırladır ki, yanvarın əvvəlində mətbuatda onun idmançılara qarşı fiziki zorakılıqda günahlandırıldığı və diskvalifikasiya edildiyi barədə xəbərlər yayılmışdı.\n\n"
         "Məqalədə Vasilevanın tərcümeyi-halı da verilir: 1974-cü ildə Bolqarıstanda doğulub, 2007-ci ildə Azərbaycan Gimnastika Federasiyasına məşqçi kimi dəvət olunub, 2009-cu ildən bədii gimnastika yığmasının baş məşqçisi olub, 2021-ci ilin noyabrında nazir müavini təyin edilib.\n\nTam mətn orijinal mənbədədir.",
@@ -628,6 +630,25 @@ DOSSIER = [
     _dos(17, "Bu çəkidə əvəzsizəm, Federasiya məni uzaqlaşdırdı",
          "https://axar.az/news/idman/1037270.html", "Axar.az", "axar.az", "2025-11-27T09:33:00+00:00", "Cüdo",
          "https://axar.az/media/2025/08/29/tuncay-shamil.jpg"),
+    _dos(19, "Vitse-prezident idmançının ailəsindən 100 min tələb etdi - Məhkəmə qəbul etmədi",
+         "https://qaynarinfo.az/vitse-prezident-idmancinin-ailesinden-100-min-teleb-etdi-mehkeme-qebul-etmedi",
+         "Qaynarinfo", "qaynarinfo.az", "2025-12-09T11:47:00+00:00", "Cüdo",
+         "https://static.cdnsb.net/qaynar-s3/2025-12/de51afeb836a9598a2fa58c145278ff1_Untitled-1.jpg"),
+    _dos(20, "Zülfiyyə Hüseynova Cüdo Federasiyasının yaratdığı problemləri açıqladı: \"Məni zala buraxmır\" - VİDEO",
+         "https://yurd.media/idman/zulfiyye-huseynova-cudo-federasiyasinin-yaratdigi-problemleri-aciqladi-meni-zala-buraxmir",
+         "Yurd.Media", "yurd.media", "2025-12-26T18:04:00+00:00", "Cüdo",
+         "https://photos.yurd.media/2025/12/26/ldKt6jFI8T4bd5yhQI2XhtkbWMXTy5dJAu0S6edE_1200.jpg"),
+    _dos(21, "Rəşad Rəsulludan legioner iddialarına cavab: \"Hamısını özümüz yetişdirmişik\"",
+         "https://oxu.az/idman/resad-resulludan-legioner-iddialarina-cavab-hamisini-ozumuz-yetisdirmisik",
+         "Oxu.az", "oxu.az", "2026-10-12T12:37:00+00:00", "Cüdo",
+         "https://images.oxu.az/2026/10/12/mSUA1Mgs16u0QYkS0pkRqdGMdUPdduOxckJbt0hd:1200.jpg"),
+    _dos(22, "Azərbaycan idmanında növbəti qalmaqal: paracüdoçu tibbi təsnifatdan keçmədi",
+         "https://1news.az/news/20250510071323862-Ocherednoi-skandal-v-azerbaidzhanskom-sporte",
+         "1news.az", "1news.az", "2025-05-10T15:47:00+00:00", "Cüdo",
+         "https://1news.az/images/2025/05/10/20250510071323862/thumbsharing.jpg"),
+    _dos(23, "Azərbaycanlı cüdoçu Polşaya xəyanətdə ittiham olunur, jurnalist onu müdafiə edir – İDMAN.BİZ-in İCMALI",
+         "https://www.idman.biz/en/news/judo/162821", "İdman və Biz", "idman.biz", "2026-10-22T12:49:00+00:00", "Cüdo",
+         "https://www.idman.biz/media/2026/10/22/1920x1280/fotojet_81.webp"),
 ]
 
 # ---- Sorğu (poll) ----
@@ -1135,6 +1156,7 @@ def build_news():
     for it in items:
         ov = HOT_OVERRIDE.get(it.get("id"))
         it["hot"] = bool(ov) if ov is not None else (bool(it.get("dossier")) or detect_hot(it.get("title"), it.get("summary"), it.get("site")))
+        it["watch"] = bool(it["hot"] and (it.get("dossier") or detect_watch(it.get("title"), it.get("summary"))))
         it["hot_fresh"] = bool(it["hot"] and (it.get("date") or "") > hot_cut)
         it["watch_hot"] = bool(it["hot_fresh"] and detect_watch(it.get("title"), it.get("summary")))
     items.sort(key=lambda x: x.get("date") or "", reverse=True)   # əvvəl tarixə görə
@@ -2270,7 +2292,8 @@ async function load(){
 async function hardRefresh(){document.getElementById("status").textContent="Yenilənir...";await fetch("/api/refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});load();}
 function buildTabs(){const list=[CATS[0],"🔥 Qalmaqal","⭐ Mənim",...CATS.slice(1),"Əlaqə"];document.getElementById("tabs").innerHTML=list.map(c=>`<button class="tab ${c===CURRENT?'active':''}" onclick="selectCat('${c}')">${c}</button>`).join("");}
 function current(){let i=[...ALL];
-  if(CURRENT==="🔥 Qalmaqal")i=i.filter(x=>x.hot);
+  if(CURRENT==="🔥 Qalmaqal"){i=i.filter(x=>x.hot);const w=i.filter(x=>x.watch).sort((a,b)=>(b.date||"").localeCompare(a.date||"")),o=i.filter(x=>!x.watch);
+    const mix=[];let wi=0,oi=0;while(wi<w.length||oi<o.length){for(let k=0;k<2&&wi<w.length;k++)mix.push(w[wi++]);if(oi<o.length)mix.push(o[oi++]);}i=mix;}
   else if(CURRENT==="📁 Dosye")i=i.filter(x=>x.dossier).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
   else if(CURRENT!=="Hamısı")i=i.filter(x=>x.category===CURRENT);
   if(SEARCH){const q=SEARCH.toLowerCase();i=i.filter(x=>(x.title+" "+x.summary).toLowerCase().includes(q));}return i;}
