@@ -1112,6 +1112,121 @@ def rss_xml():
     parts.append("</channel></rss>")
     return "".join(parts)
 
+def build_news():
+    items = load_manual() + public_live()
+    have_links = {i.get("link") for i in items}
+    items += [dict(d) for d in DOSSIER if d["link"] not in have_links]
+    with _slock:
+        for it in items:
+            it["views"] = STATS.get(it["id"], {}).get("views", 0)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for it in items:
+        if it.get("manual"):
+            it["top_until"] = it.get("top_until") or top_until_default(it)
+            it["on_top"] = bool(it.get("pinned")) or it["top_until"] > now_iso
+    hot_cut = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    for it in items:
+        ov = HOT_OVERRIDE.get(it.get("id"))
+        it["hot"] = bool(ov) if ov is not None else (bool(it.get("dossier")) or detect_hot(it.get("title"), it.get("summary"), it.get("site")))
+        it["hot_fresh"] = bool(it["hot"] and (it.get("date") or "") > hot_cut)
+        it["watch_hot"] = bool(it["hot_fresh"] and detect_watch(it.get("title"), it.get("summary")))
+    items.sort(key=lambda x: x.get("date") or "", reverse=True)   # əvvəl tarixə görə
+    items.sort(key=lambda x: (not x.get("pinned", False), not x.get("on_top", False),
+                              not x.get("watch_hot", False), not x.get("hot_fresh", False)))   # təzə qalmaqal xəbərləri yuxarı
+    # Əsas səhifədə həmişə: hər izlənən mövzu üzrə ən azı 1 qalmaqal xəbəri
+    spot, used = [], set()
+    day_n = datetime.now(timezone.utc).timetuple().tm_yday
+    fresh_cut = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+    for key, rx in SPOT_TOPICS:
+        cand = [i for i in items if i.get("hot") and i["id"] not in used
+                and rx.search(((i.get("title") or "") + " " + (i.get("summary") or "")[:300]).lower())]
+        if not cand:
+            continue
+        cand.sort(key=lambda x: x.get("date") or "", reverse=True)
+        pick = cand[0] if (cand[0].get("date") or "") > fresh_cut else cand[day_n % len(cand)]
+        used.add(pick["id"]); spot.append(pick["id"])
+    feat = None
+    fid = (FEATURED or {}).get("id")
+    # Manşet seçimi də TOP_DAYS gündən sonra avtomatik düşür
+    if fid and (FEATURED.get("set") or "") < (datetime.now(timezone.utc) - timedelta(days=TOP_DAYS)).isoformat():
+        fid = None
+    if fid:
+        feat = next((i for i in items if i.get("id") == fid), None)
+        if feat is None and FEATURED.get("item"):
+            feat = dict(FEATURED["item"]); feat["views"] = STATS.get(fid, {}).get("views", 0)
+            items.append(feat)   # siyahıdan düşsə belə açıla bilsin
+    return {"updated": UPDATED, "categories": CATEGORIES, "items": items,
+            "featured": feat["id"] if feat else "", "build": BUILD, "spot": spot}
+
+
+# ---- SEO ----
+SITE = "https://idman24.com"
+CAT_SLUGS = {"Futbol": "futbol", "Basketbol": "basketbol", "Voleybol": "voleybol", "Döyüş İdmanı": "doyus-idmani",
+             "Cüdo": "cudo", "Gimnastika": "gimnastika", "Formula 1": "formula-1", "Şahmat": "sahmat",
+             "Digər": "diger", "🔥 Qalmaqal": "qalmaqal"}
+SLUG_CATS = {v: k for k, v in CAT_SLUGS.items()}
+CAT_SEO = {
+    "": ("İdman24 - Azərbaycan idman xəbərləri, qalmaqallar, araşdırmalar",
+         "Azərbaycan idmanından son xəbərlər: futbol, cüdo, gimnastika, güləş. Federasiyalar və nazirlik haqqında qalmaqallar, tənqidi yazılar və araşdırmalar bir yerdə."),
+    "🔥 Qalmaqal": ("İdman qalmaqalları - Azərbaycan idmanında mənfi xəbərlər | İdman24",
+                   "Azərbaycan idmanında qalmaqallar: federasiyalar, Gənclər və İdman Nazirliyi, məşqçi və idmançılarla bağlı iddialar, istefalar, cəzalar."),
+    "Cüdo": ("Cüdo xəbərləri - Azərbaycan Cüdo Federasiyası, nəticələr, qalmaqallar | İdman24",
+             "Azərbaycan cüdosu: yarış nəticələri, dünya reytinqi, Cüdo Federasiyası ilə bağlı xəbərlər, iddialar və tənqidi yazılar."),
+    "Gimnastika": ("Gimnastika xəbərləri - Azərbaycan Gimnastika Federasiyası | İdman24",
+                   "Azərbaycan gimnastikası: yarışlar, nəticələr, Gimnastika Federasiyası ilə bağlı xəbərlər və qalmaqallar."),
+}
+
+def cat_seo(cat):
+    if cat in CAT_SEO: return CAT_SEO[cat]
+    return ("%s xəbərləri - son xəbərlər | İdman24" % cat,
+            "%s üzrə Azərbaycan və dünya idmanından son xəbərlər, nəticələr və qalmaqallar - İdman24." % cat)
+
+def fmt_az_date(iso):
+    try:
+        d = datetime.fromisoformat((iso or "").replace("Z", "+00:00"))
+        mon = [k for k, v in AZ_MONTHS.items() if v == d.month][0]
+        return "%d %s %d" % (d.day, mon, d.year)
+    except Exception:
+        return ""
+
+def render_index(cat=""):
+    """Əsas/kateqoriya səhifəsi — başlıqlar HTML-in içində gəlir ki, axtarış sistemləri oxuya bilsin."""
+    title, desc = cat_seo(cat)
+    url = SITE + "/" + (CAT_SLUGS.get(cat, "") if cat else "")
+    try:
+        items = build_news()["items"]
+    except Exception:
+        items = []
+    if cat == "🔥 Qalmaqal": items = [i for i in items if i.get("hot")]
+    elif cat: items = [i for i in items if i.get("category") == cat]
+    items = items[:40]
+    lis = "".join('<li><a href="/xeber/%s">%s</a> <small>%s · %s</small></li>' % (
+        html.escape(i.get("id", "")), html.escape(i.get("title", "")), html.escape(i.get("source", "")),
+        fmt_az_date(i.get("date"))) for i in items)
+    nav = "".join('<a href="/%s">%s</a> ' % (sl, html.escape(c.replace("🔥 ", ""))) for c, sl in CAT_SLUGS.items())
+    ssr = ('<div class="ssr"><h1>%s</h1><nav>%s</nav><ul>%s</ul></div>' % (html.escape(title.split(" | ")[0]), nav, lis))
+    ld = {"@context": "https://schema.org", "@graph": [
+        {"@type": "NewsMediaOrganization", "@id": SITE + "/#org", "name": "İdman24", "url": SITE + "/",
+         "logo": {"@type": "ImageObject", "url": SITE + "/icon.svg"}},
+        {"@type": "WebSite", "@id": SITE + "/#site", "url": SITE + "/", "name": "İdman24", "inLanguage": "az",
+         "publisher": {"@id": SITE + "/#org"}},
+        {"@type": "CollectionPage", "url": url, "name": title, "description": desc, "inLanguage": "az",
+         "isPartOf": {"@id": SITE + "/#site"}},
+        {"@type": "ItemList", "itemListElement": [
+            {"@type": "ListItem", "position": n + 1, "url": SITE + "/xeber/" + i.get("id", "")}
+            for n, i in enumerate(items[:20])]}]}
+    t, d = html.escape(title), html.escape(desc)
+    head = ('<title>' + t + '</title><meta name="description" content="' + d + '">'
+            '<link rel="canonical" href="' + url + '">'
+            '<meta property="og:type" content="website"><meta property="og:site_name" content="İdman24">'
+            '<meta property="og:title" content="' + t + '"><meta property="og:description" content="' + d + '">'
+            '<meta property="og:url" content="' + url + '"><meta property="og:image" content="' + SITE + '/icon.svg">'
+            '<meta property="og:locale" content="az_AZ"><meta name="twitter:card" content="summary">'
+            '<link rel="alternate" type="application/rss+xml" title="İdman24" href="/rss.xml">'
+            '<script type="application/ld+json">' + json.dumps(ld, ensure_ascii=False).replace("</", "<\\/") + '</script>')
+    return (PAGE.replace("__BUILD__", BUILD).replace("__HEAD__", head).replace("__SSR__", ssr)
+                .replace("__SLUGS__", json.dumps(CAT_SLUGS, ensure_ascii=False)))
+
 # ---- SEO: hər məqalə üçün ayrıca səhifə + sitemap ----
 def find_article(aid):
     for it in load_manual():
@@ -1135,7 +1250,33 @@ def article_page(it, body, img):
     link = html.escape(it.get("link", ""))
     paras = "".join("<p>%s</p>" % html.escape(p) for p in (body or it.get("summary", "")).split("\n") if p.strip())
     img_tag = ('<img class="h" src="%s" alt="">' % image) if img else ""
-    src_link = ('<a class="cta" href="%s" target="_blank" rel="noopener">Orijinal mənbə</a>' % link) if link else ""
+    src_link = ('<a class="cta" href="%s" target="_blank" rel="noopener nofollow">Orijinal mənbə</a>' % link) if link else ""
+    iso = it.get("date", ""); nice_date = fmt_az_date(iso)
+    slug = CAT_SLUGS.get(it.get("category", ""), "")
+    cat_link = ('<a href="/%s">%s</a>' % (slug, cat)) if slug else cat
+    try:
+        pool = load_manual() + public_live() + DOSSIER
+    except Exception:
+        pool = []
+    rel = [r for r in pool if r.get("category") == it.get("category") and r.get("id") != it.get("id")][:6]
+    rel_html = ("<h2 style='font-size:18px;margin-top:30px'>Oxşar xəbərlər</h2><ul style='padding-left:18px'>" +
+                "".join('<li><a href="/xeber/%s">%s</a></li>' % (html.escape(r.get("id", "")), html.escape(r.get("title", ""))) for r in rel) +
+                "</ul>") if rel else ""
+    is_own = bool(it.get("manual"))
+    ld = {"@context": "https://schema.org", "@type": "NewsArticle", "headline": it.get("title", "")[:110],
+          "datePublished": iso, "dateModified": iso, "inLanguage": "az",
+          "mainEntityOfPage": "https://idman24.com/xeber/" + it.get("id", ""),
+          "image": [img] if img else [], "articleSection": it.get("category", ""),
+          "author": {"@type": "Organization", "name": "İdman24" if is_own else (it.get("source") or "İdman24")},
+          "publisher": {"@type": "NewsMediaOrganization", "name": "İdman24",
+                        "logo": {"@type": "ImageObject", "url": "https://idman24.com/icon.svg"}}}
+    if not is_own and it.get("link"):
+        ld["isBasedOn"] = it.get("link")
+    ld_tag = '<script type="application/ld+json">' + json.dumps(ld, ensure_ascii=False).replace("</", "<\\/") + '</script>'
+    crumbs = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "İdman24", "item": "https://idman24.com/"}] +
+        ([{"@type": "ListItem", "position": 2, "name": it.get("category", ""), "item": "https://idman24.com/" + slug}] if slug else [])}
+    ld_tag += '<script type="application/ld+json">' + json.dumps(crumbs, ensure_ascii=False) + '</script>'
     return ('<!DOCTYPE html><html lang="az"><head><meta charset="UTF-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>' + title + ' - İdman24</title>'
@@ -1144,27 +1285,33 @@ def article_page(it, body, img):
         '<meta property="og:description" content="' + desc + '"><meta property="og:image" content="' + image + '">'
         '<meta property="og:url" content="' + url + '"><meta property="og:site_name" content="İdman24">'
         '<meta name="twitter:card" content="summary_large_image"><link rel="canonical" href="' + url + '">'
+        '<meta property="article:published_time" content="' + html.escape(iso) + '"><meta property="og:locale" content="az_AZ">'
+        + ld_tag +
         '<style>body{margin:0;background:#0a0e17;color:#eaf0fb;font-family:system-ui,Segoe UI,Arial,sans-serif;line-height:1.7}'
         'a{color:#00e6a8;text-decoration:none}header{border-bottom:1px solid #22304d;padding:14px 20px;font-weight:800;font-size:22px}'
         'header span{color:#00e6a8}.w{max-width:720px;margin:0 auto;padding:20px}img.h{width:100%;border-radius:14px;margin:14px 0}'
         'h1{font-size:28px;line-height:1.25}.m{color:#8da2c5;font-size:13px;margin-bottom:10px}.b p{color:#c5d3ec;font-size:16px}'
         '.cta{display:inline-block;margin-top:18px;background:#00e6a8;color:#04231a;padding:11px 20px;border-radius:10px;font-weight:700}</style></head>'
         '<body><header><a href="/"><span>İdman</span>24</a></header>'
-        '<article class="w"><div class="m">' + cat + ' &middot; ' + src + '</div><h1>' + title + '</h1>'
-        + img_tag + '<div class="b">' + paras + '</div>' + src_link +
+        '<article class="w"><div class="m"><a href="/">İdman24</a> &rsaquo; ' + cat_link + ' &middot; ' + src + ' &middot; <time datetime="' + html.escape(iso) + '">' + nice_date + '</time></div><h1>' + title + '</h1>'
+        + img_tag + '<div class="b">' + paras + '</div>' + src_link + rel_html +
         '<p style="margin-top:24px"><a href="/">İdman24 əsas səhifə</a></p></article></body></html>')
 
 def sitemap_xml():
-    items = (load_manual() + public_live())[:300]
-    urls = ['<url><loc>https://idman24.com/</loc></url>']
+    items = (load_manual() + public_live())[:400] + list(DOSSIER)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    urls = ['<url><loc>https://idman24.com/</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>1.0</priority></url>' % today]
+    for sl in CAT_SLUGS.values():
+        urls.append('<url><loc>https://idman24.com/%s</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>0.8</priority></url>' % (sl, today))
+    seen = set()
     for it in items:
-        urls.append("<url><loc>https://idman24.com/xeber/%s</loc></url>" % html.escape(it.get("id", "")))
-    return ('<?xml version="1.0" encoding="UTF-8"?>'
-            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "".join(urls) + '</urlset>')
-
-# ---- Əlaqə mesajları ----
-_ctlock = threading.Lock()
-CONTACTS = []
+        iid = it.get("id", "")
+        if not iid or iid in seen: continue
+        seen.add(iid)
+        urls.append("<url><loc>https://idman24.com/xeber/%s</loc><lastmod>%s</lastmod>%s</url>" % (
+            html.escape(iid), (it.get("date") or today)[:10], "<priority>0.9</priority>" if it.get("manual") else ""))
+    return ('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            + "".join(urls) + "</urlset>")
 
 def load_contacts():
     global CONTACTS
@@ -1430,52 +1577,11 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/":
-            return self._send(200, PAGE.replace("__BUILD__", BUILD), "text/html; charset=utf-8")
+            return self._send(200, render_index(""), "text/html; charset=utf-8")
+        if u.path.strip("/") in SLUG_CATS:
+            return self._send(200, render_index(SLUG_CATS[u.path.strip("/")]), "text/html; charset=utf-8")
         if u.path == "/api/news":
-            items = load_manual() + public_live()
-            have_links = {i.get("link") for i in items}
-            items += [dict(d) for d in DOSSIER if d["link"] not in have_links]
-            with _slock:
-                for it in items:
-                    it["views"] = STATS.get(it["id"], {}).get("views", 0)
-            now_iso = datetime.now(timezone.utc).isoformat()
-            for it in items:
-                if it.get("manual"):
-                    it["top_until"] = it.get("top_until") or top_until_default(it)
-                    it["on_top"] = bool(it.get("pinned")) or it["top_until"] > now_iso
-            hot_cut = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-            for it in items:
-                ov = HOT_OVERRIDE.get(it.get("id"))
-                it["hot"] = bool(ov) if ov is not None else (bool(it.get("dossier")) or detect_hot(it.get("title"), it.get("summary"), it.get("site")))
-                it["hot_fresh"] = bool(it["hot"] and (it.get("date") or "") > hot_cut)
-                it["watch_hot"] = bool(it["hot_fresh"] and detect_watch(it.get("title"), it.get("summary")))
-            items.sort(key=lambda x: x.get("date") or "", reverse=True)   # əvvəl tarixə görə
-            items.sort(key=lambda x: (not x.get("pinned", False), not x.get("on_top", False),
-                                      not x.get("watch_hot", False), not x.get("hot_fresh", False)))   # təzə qalmaqal xəbərləri yuxarı
-            # Əsas səhifədə həmişə: hər izlənən mövzu üzrə ən azı 1 qalmaqal xəbəri
-            spot, used = [], set()
-            day_n = datetime.now(timezone.utc).timetuple().tm_yday
-            fresh_cut = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
-            for key, rx in SPOT_TOPICS:
-                cand = [i for i in items if i.get("hot") and i["id"] not in used
-                        and rx.search(((i.get("title") or "") + " " + (i.get("summary") or "")[:300]).lower())]
-                if not cand:
-                    continue
-                cand.sort(key=lambda x: x.get("date") or "", reverse=True)
-                pick = cand[0] if (cand[0].get("date") or "") > fresh_cut else cand[day_n % len(cand)]
-                used.add(pick["id"]); spot.append(pick["id"])
-            feat = None
-            fid = (FEATURED or {}).get("id")
-            # Manşet seçimi də TOP_DAYS gündən sonra avtomatik düşür
-            if fid and (FEATURED.get("set") or "") < (datetime.now(timezone.utc) - timedelta(days=TOP_DAYS)).isoformat():
-                fid = None
-            if fid:
-                feat = next((i for i in items if i.get("id") == fid), None)
-                if feat is None and FEATURED.get("item"):
-                    feat = dict(FEATURED["item"]); feat["views"] = STATS.get(fid, {}).get("views", 0)
-                    items.append(feat)   # siyahıdan düşsə belə açıla bilsin
-            return self._send(200, {"updated": UPDATED, "categories": CATEGORIES, "items": items,
-                                    "featured": feat["id"] if feat else "", "build": BUILD, "spot": spot})
+            return self._send(200, build_news())
         if u.path == "/api/ad":
             return self._send(200, AD)
         if u.path == "/api/poll":
@@ -1857,8 +1963,9 @@ PAGE = r"""<!DOCTYPE html><html lang="az"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0a0e17">
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon.svg">
-<title>İdman24 - Canlı İdman Xəbərləri</title>
+__HEAD__
 <style>
+.ssr{max-width:900px;margin:0 auto;padding:10px 0}.ssr h1{font-size:22px;margin-bottom:10px}.ssr nav a{color:var(--accent);margin-right:10px}.ssr ul{list-style:none;margin-top:12px}.ssr li{padding:8px 0;border-bottom:1px solid var(--line)}.ssr small{color:var(--muted)}
 :root{--bg:#0a0e17;--bg2:#0f1626;--card:#141d30;--card2:#1a2540;--line:#22304d;--txt:#eaf0fb;--muted:#8da2c5;--accent:#00e6a8;--accent2:#ff3d71;--gold:#ffc24b;--radius:16px}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif;background:var(--bg);color:var(--txt);line-height:1.5}
@@ -2126,7 +2233,7 @@ footer{border-top:1px solid var(--line);text-align:center;padding:26px;color:var
 <main>
   <div class="meta"><span id="status">Yüklənir...</span><button class="refresh" onclick="hardRefresh()">⟳ Yenilə</button></div>
   <div id="hero"></div>
-  <div id="content"><div class="loader"><div class="spin"></div><div style="color:var(--muted)">Canlı xəbərlər gətirilir...</div></div></div>
+  <div id="content">__SSR__</div>
 </main>
 <footer>İdman24 — Azərbaycan dilində canlı idman xəbərləri<br>Mənbələr: APA Sport, İdman Xəbər, Report · Xəbərlər birbaşa mənbə saytlardan gətirilir.</footer>
 <button id="toTop" class="totop" title="Yuxarı qalx" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button>
@@ -2134,8 +2241,10 @@ footer{border-top:1px solid var(--line);text-align:center;padding:26px;color:var
 <div class="modal" id="adminModal" onclick="if(event.target===this)closeAdmin()"><div class="modal-box"><div id="adminInner"></div></div></div>
 <div class="dash" id="dash"><aside class="dashnav" id="dashNav"></aside><main class="dashmain" id="dashMain"></main></div>
 <script>
-const BUILD="__BUILD__";let FEATURED_ID="",FEAT_Q="",SPOT=[];
-let CURRENT="Hamısı",SEARCH="",ALL=[],CATS=["Hamısı"],UPDATED=null,PW="",AD_DATA=null,POLL_DATA=null,FAV_EDIT=false;
+const BUILD="__BUILD__";const SLUGS=__SLUGS__;const SLUG2CAT=Object.fromEntries(Object.entries(SLUGS).map(([c,s])=>[s,c]));
+function catFromPath(){const p=location.pathname.replace(/^\/+|\/+$/g,"");return SLUG2CAT[p]||"Hamısı";}
+function seoTitle(c){document.title=c==="Hamısı"?"İdman24 - Azərbaycan idman xəbərləri, qalmaqallar, araşdırmalar":c.replace("🔥 ","")+" xəbərləri | İdman24";}let FEATURED_ID="",FEAT_Q="",SPOT=[];
+let CURRENT=catFromPath(),SEARCH="",ALL=[],CATS=["Hamısı"],UPDATED=null,PW="",AD_DATA=null,POLL_DATA=null,FAV_EDIT=false;
 let FAVS=[];try{FAVS=JSON.parse(localStorage.getItem("idman24_favs")||"[]");}catch(e){FAVS=[];}
 function saveFavs(){try{localStorage.setItem("idman24_favs",JSON.stringify(FAVS));}catch(e){}}
 const esc=s=>(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -2160,7 +2269,7 @@ function current(){let i=[...ALL];
   if(SEARCH){const q=SEARCH.toLowerCase();i=i.filter(x=>(x.title+" "+x.summary).toLowerCase().includes(q));}return i;}
 function badge(i){const h=i.hot?`<span class="badge hot">🔥 QALMAQAL</span> `:"";return h+(i.manual?`<span class="badge mine">★ REDAKSİYA</span>`:`<span class="badge live">${esc(i.category)}</span>`);}
 function goHome(){closeModal();const d=document.getElementById("dash");if(d)d.classList.remove("open");const am=document.getElementById("adminModal");if(am)am.classList.remove("open");
-  if(location.pathname!=="/"){location.href="/";return;}selectCat("Hamısı");}
+  selectCat("Hamısı");}
 function srcLine(i){return `<span class="src-name">${esc(i.source)}</span> · ${fmtTime(i.date)}`;}
 function buildTicker(){const tk=document.querySelector('.ticker');if(SEARCH||CURRENT!=="Hamısı"){tk.style.display='none';return;}
   tk.style.display='block';const hot=ALL.filter(i=>i.hot).slice(0,5),ids=new Set(hot.map(i=>i.id));const t=[...hot,...ALL.filter(i=>!ids.has(i.id))].slice(0,10).map(i=>`<span>${i.hot?"🔥 ":""}${esc(i.title)}</span>`).join("");document.getElementById("ticker").innerHTML="<b>SON DƏQİQƏ</b>"+t+t;}
@@ -2729,7 +2838,8 @@ async function boostArticle(id){await fetch("/api/article/boost",{method:"POST",
 async function pinArticle(id){await fetch("/api/article/pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id})});await load();renderMyList();}
 async function delArticle(id){if(!confirm("Silinsin?"))return;
   await fetch("/api/article/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id})});await load();renderMyList();}
-function selectCat(c){CURRENT=c;SEARCH="";SHOWN=18;if(c!=="⭐ Mənim")FAV_EDIT=false;if(c!=="Cüdo"&&JUDO.t){clearTimeout(JUDO.t);JUDO.t=null;}document.getElementById("q").value="";window.scrollTo({top:0,behavior:"smooth"});buildTabs();render();buildTicker();}
+window.addEventListener("popstate",()=>{selectCat(catFromPath(),true);});
+function selectCat(c,noPush){if(!noPush){const path="/"+(SLUGS[c]||"");if((SLUGS[c]||c==="Hamısı")&&location.pathname!==path){try{history.pushState({},"",path);}catch(e){}}}seoTitle(c);CURRENT=c;SEARCH="";SHOWN=18;if(c!=="⭐ Mənim")FAV_EDIT=false;if(c!=="Cüdo"&&JUDO.t){clearTimeout(JUDO.t);JUDO.t=null;}document.getElementById("q").value="";window.scrollTo({top:0,behavior:"smooth"});buildTabs();render();buildTicker();}
 let st;function onSearch(){SEARCH=document.getElementById("q").value;SHOWN=18;clearTimeout(st);st=setTimeout(()=>{render();buildTicker();},250);}
 let SHOWN=18;function showMore(){SHOWN+=18;render();}
 window.addEventListener("scroll",()=>{const b=document.getElementById("toTop");if(b)b.classList.toggle("show",window.scrollY>700);});
