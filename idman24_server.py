@@ -545,6 +545,40 @@ def save_hot():
     except Exception as e:
         print("[save_hot]", e)
 
+# ---- Dosye: arxivdən seçilmiş real xəbərlər (orijinal mənbə və tarixlə) ----
+def _dos(i, title, link, source, site, date, cat, image=""):
+    return {"id": "dos_%d" % i, "title": title, "summary": "", "body": "", "category": cat, "image": image,
+            "author": source, "link": link, "source": source, "site": site, "date": date,
+            "manual": False, "dossier": True}
+DOSSIER = [
+    _dos(1, "Azərbaycan Gimnastika Federasiyası cəzalandırılıb",
+         "https://www.azadliq.org/a/azerbaycan-gimnastika-federasiya-sanksiya/33260429.html",
+         "Azadlıq Radiosu", "azadliq.org", "2025-01-01T14:15:17+00:00", "Gimnastika",
+         "https://gdb.rferl.org/A12FAA0D-271E-49AB-88FF-2165477CACDB_w1200_h630.jpg"),
+    _dos(2, "Son 21 gündə iki vəzifəsini itirdi…",
+         "https://aktualinfo.net/2025/02/19/son-21-gund%C9%99-iki-v%C9%99zif%C9%99sini-itirdi/",
+         "Aktualinfo", "aktualinfo.net", "2025-02-19T08:00:00+00:00", "Gimnastika"),
+    _dos(3, "Fərid Qayıbov kənarlaşdırıla, Orxan Məmmədov nazir təyin oluna bilər - Eksklüziv",
+         "https://www.supersport.az/a=165085", "Supersport", "supersport.az", "2025-10-30T08:00:00+00:00", "Digər",
+         "https://www.supersport.az/storage/news/2025/10/30/img_20251030_wa0012_1761808348-full.jpg"),
+    _dos(4, "Cüdo Federasiyası rəhbərliyi 6 aylıq maaşını mənimsədiyi idmançının zallara girişinə qadağa qoydurdu - İDDİA",
+         "https://sonxeber.az/381792/cudo-federasiyasi-rehberliyi-6-ayliq-maasini-menimsediyi-idmancinin-zallara-girisine-qadaga-qoydurdu-iddia",
+         "Sonxeber", "sonxeber.az", "2025-12-02T08:00:00+00:00", "Cüdo",
+         "https://sonxeber.az/uploads/img_20251202_150331_478.jpg"),
+    _dos(5, "Cüdo federasiyasından narazılıq: “Haqqımı yedilər\" dedi, fikir vermədim, çox peşmanam” - VİDEO",
+         "https://www.sportinfo.az/idman_xeberleri/cudo/256101.html", "Sportinfo", "sportinfo.az",
+         "2026-08-01T13:20:00+00:00", "Cüdo",
+         "https://www.sportinfo.az/media/2026/08/01/1761737377_1756897059_cudoo11.png"),
+    _dos(6, "Fransa Azərbaycanın cüdo üzrə dünya çempionatında geniş heyətlə iştirakından narazıdır - İDMAN.BİZ-in İCMALI",
+         "https://www.idman.biz/az/news/judo/159906", "İdman və Biz", "idman.biz",
+         "2026-10-06T08:18:00+00:00", "Cüdo",
+         "https://www.idman.biz/media/2026/10/06/1920x1280/5341489644962520392.webp"),
+    _dos(7, "“Başlayırıq “baltalamağ”a, deyirlər ki, filankəs “qudurub”",
+         "https://www.sportinfo.az/idman_xeberleri/cudo/262446.html", "Sportinfo", "sportinfo.az",
+         "2026-10-15T22:40:00+00:00", "Cüdo",
+         "https://www.sportinfo.az/media/2026/10/15/14a3e4e8-31c6-4dc5-bd56-49fddf2b58c4.jpg"),
+]
+
 # ---- Sorğu (poll) ----
 POLL = {"question": "", "options": [], "active": False}
 
@@ -1043,6 +1077,9 @@ def find_article(aid):
         for it in list(LIVE):
             if it.get("id") == aid:
                 return it
+    for it in DOSSIER:
+        if it.get("id") == aid:
+            return it
     return None
 
 def article_page(it, body, img):
@@ -1349,6 +1386,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, PAGE, "text/html; charset=utf-8")
         if u.path == "/api/news":
             items = load_manual() + public_live()
+            have_links = {i.get("link") for i in items}
+            items += [dict(d) for d in DOSSIER if d["link"] not in have_links]
             with _slock:
                 for it in items:
                     it["views"] = STATS.get(it["id"], {}).get("views", 0)
@@ -1360,7 +1399,7 @@ class H(BaseHTTPRequestHandler):
             hot_cut = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
             for it in items:
                 ov = HOT_OVERRIDE.get(it.get("id"))
-                it["hot"] = bool(ov) if ov is not None else detect_hot(it.get("title"), it.get("summary"), it.get("site"))
+                it["hot"] = bool(ov) if ov is not None else (bool(it.get("dossier")) or detect_hot(it.get("title"), it.get("summary"), it.get("site")))
                 it["hot_fresh"] = bool(it["hot"] and (it.get("date") or "") > hot_cut)
                 it["watch_hot"] = bool(it["hot_fresh"] and detect_watch(it.get("title"), it.get("summary")))
             items.sort(key=lambda x: x.get("date") or "", reverse=True)   # əvvəl tarixə görə
@@ -2043,7 +2082,7 @@ function saveFavs(){try{localStorage.setItem("idman24_favs",JSON.stringify(FAVS)
 const esc=s=>(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function fmtTime(iso){if(!iso)return"";const d=new Date(iso),diff=(Date.now()-d)/1000;if(isNaN(diff))return"";
  if(diff<60)return"indicə";if(diff<3600)return Math.floor(diff/60)+" dəq əvvəl";if(diff<86400)return Math.floor(diff/3600)+" saat əvvəl";
- if(diff<604800)return Math.floor(diff/86400)+" gün əvvəl";return d.toLocaleDateString("az-AZ",{day:"numeric",month:"long"});}
+ if(diff<604800)return Math.floor(diff/86400)+" gün əvvəl";return d.toLocaleDateString("az-AZ",d.getFullYear()===new Date().getFullYear()?{day:"numeric",month:"long"}:{day:"numeric",month:"long",year:"numeric"});}
 async function load(){
   try{const d=await (await fetch("/api/news")).json();ALL=d.items||[];CATS=d.categories||CATS;UPDATED=d.updated;FEATURED_ID=d.featured||"";}
   catch(e){document.getElementById("status").textContent="Server ilə əlaqə yoxdur.";return;}
@@ -2053,9 +2092,10 @@ async function load(){
   buildTabs();render();buildTicker();
 }
 async function hardRefresh(){document.getElementById("status").textContent="Yenilənir...";await fetch("/api/refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});load();}
-function buildTabs(){const list=[CATS[0],"🔥 Qalmaqal","⭐ Mənim",...CATS.slice(1),"Əlaqə"];document.getElementById("tabs").innerHTML=list.map(c=>`<button class="tab ${c===CURRENT?'active':''}" onclick="selectCat('${c}')">${c}</button>`).join("");}
+function buildTabs(){const list=[CATS[0],"🔥 Qalmaqal","📁 Dosye","⭐ Mənim",...CATS.slice(1),"Əlaqə"];document.getElementById("tabs").innerHTML=list.map(c=>`<button class="tab ${c===CURRENT?'active':''}" onclick="selectCat('${c}')">${c}</button>`).join("");}
 function current(){let i=[...ALL];
   if(CURRENT==="🔥 Qalmaqal")i=i.filter(x=>x.hot);
+  else if(CURRENT==="📁 Dosye")i=i.filter(x=>x.dossier).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
   else if(CURRENT!=="Hamısı")i=i.filter(x=>x.category===CURRENT);
   if(SEARCH){const q=SEARCH.toLowerCase();i=i.filter(x=>(x.title+" "+x.summary).toLowerCase().includes(q));}return i;}
 function badge(i){const h=i.hot?`<span class="badge hot">🔥 QALMAQAL</span> `:"";return h+(i.manual?`<span class="badge mine">★ REDAKSİYA</span>`:`<span class="badge live">${esc(i.category)}</span>`);}
@@ -2081,7 +2121,7 @@ function render(){if(CURRENT==="Əlaqə"){document.getElementById("hero").innerH
         <div class="img" ${x.image?`style="background-image:url('${esc(x.image)}')"`:'style="background:linear-gradient(135deg,#16223c,#0f1830)"'}></div><div class="shade"></div>
         <div class="body">${badge(x)}<h3>${esc(x.title)}</h3><div class="src">${srcLine(x)}</div></div></div>`).join("")}</div></div>`;
     rest=pool.slice(3);}else hero.innerHTML="";
-  const secTitle=CURRENT==="Hamısı"?"Son Xəbərlər":(CURRENT==="🔥 Qalmaqal"?"Qalmaqal və mənfi xəbərlər":CURRENT);
+  const secTitle=CURRENT==="Hamısı"?"Son Xəbərlər":(CURRENT==="🔥 Qalmaqal"?"Qalmaqal və mənfi xəbərlər":(CURRENT==="📁 Dosye"?"Dosye — gimnastika, cüdo, nazirlik":CURRENT));
   let prefix="";
   if(CURRENT==="Hamısı"&&!SEARCH){
     if(AD_DATA&&AD_DATA.active&&AD_DATA.image){prefix+=`<a class="adbanner" href="${esc(AD_DATA.link||'#')}" target="_blank" rel="noopener"><img src="${esc(AD_DATA.image)}" alt="reklam"><span class="adtag">Reklam</span></a>`;}
@@ -2217,14 +2257,14 @@ async function judoInit(){
   if(!JUDO.comps){try{JUDO.comps=((await (await fetch("/api/judo/competitions")).json()).items)||[];}catch(e){JUDO.comps=[];}}
   const sel=document.getElementById("judoComp");if(!sel)return;
   if(!JUDO.comps.length){sel.innerHTML='<option>Məlumat yoxdur</option>';document.getElementById("judoResults").innerHTML='<p style="color:var(--muted)">Hazırda nəticə məlumatı əlçatan deyil.</p>';return;}
-  sel.innerHTML=JUDO.comps.map(c=>`<option value="${c.id}">${c.live?'🔴 ':''}${esc(c.name)}${c.city?' — '+esc(c.city):''}</option>`).join("");
-  // Çəki dərəcələri olan ilk yarışı default seç (canlı/yeni yarışlarda hələ çəkilər boş ola bilər)
-  for(let i=0;i<Math.min(JUDO.comps.length,8);i++){
-    if(CURRENT!=="Cüdo")return;
-    JUDO.cid=JUDO.comps[i].id;sel.value=JUDO.cid;
-    if(await judoLoadCats())return;
-  }}
-async function judoPickComp(){JUDO.cid=document.getElementById("judoComp").value;await judoLoadCats();}
+  sel.innerHTML='<option value="">— Yarış seçin —</option>'+JUDO.comps.map(c=>`<option value="${c.id}">${c.live?'🔴 ':''}${esc(c.name)}${c.city?' — '+esc(c.city):''}</option>`).join("");
+  // Nəticələr default açılmır — yalnız istifadəçi yarış seçəndə göstərilir
+  judoIdle();}
+function judoIdle(){if(JUDO.t){clearTimeout(JUDO.t);JUDO.t=null;}JUDO.cid="";JUDO.wid="";
+  const sel=document.getElementById("judoComp");if(sel)sel.value="";
+  const w=document.getElementById("judoWeight");if(w)w.innerHTML='<option>—</option>';
+  const r=document.getElementById("judoResults");if(r)r.innerHTML='<p style="color:var(--muted);margin:6px 0 2px">Nəticələri görmək üçün yuxarıdan yarış seçin.</p>';}
+async function judoPickComp(){const v=document.getElementById("judoComp").value;if(!v){judoIdle();return;}JUDO.cid=v;await judoLoadCats();}
 async function judoLoadCats(){const w=document.getElementById("judoWeight");if(!w)return false;w.innerHTML='<option>...</option>';
   try{JUDO.cats=((await (await fetch("/api/judo/categories?comp="+encodeURIComponent(JUDO.cid))).json()).items)||[];}catch(e){JUDO.cats=[];}
   if(!JUDO.cats.length){w.innerHTML='<option>—</option>';document.getElementById("judoResults").innerHTML='<p style="color:var(--muted)">Bu yarış üçün çəki məlumatı yoxdur.</p>';return false;}
