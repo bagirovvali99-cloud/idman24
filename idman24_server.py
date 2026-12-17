@@ -656,6 +656,150 @@ DOSSIER = [
          "https://www.idman.biz/media/2026/10/22/1920x1280/fotojet_81.webp"),
 ]
 
+# ---- Telegram ilə əlavə olunan xəbərlər və qaralamalar ----
+UDOS_FILE = os.path.join(DATA_DIR, "idman24_user_dossier.json")
+DRAFTS_FILE = os.path.join(DATA_DIR, "idman24_drafts.json")
+TG_FILE = os.path.join(DATA_DIR, "idman24_telegram.json")
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")     # yalnız mühit dəyişəni — koda YAZILMIR
+_tglock = threading.Lock()
+
+def _jload(path, default):
+    try:
+        if os.path.exists(path):
+            return json.load(open(path, encoding="utf-8"))
+    except Exception as e:
+        print("[jload]", path, e)
+    return default
+
+def _jsave(path, data):
+    try:
+        json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+    except Exception as e:
+        print("[jsave]", path, e)
+
+def load_user_dossier():
+    return _jload(UDOS_FILE, [])
+
+def all_dossier():
+    return list(DOSSIER) + load_user_dossier()
+
+def _tg_api(method, **params):
+    data = json.dumps(params).encode("utf-8")
+    req = urllib.request.Request("https://api.telegram.org/bot%s/%s" % (TELEGRAM_TOKEN, method), data=data,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=70, context=_SSL) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+def _tg_say(chat, text):
+    try:
+        _tg_api("sendMessage", chat_id=chat, text=text[:3900], disable_web_page_preview=True)
+    except Exception as e:
+        print("[tg say]", e)
+
+def _tg_topic_cat(title):
+    t = (title or "").lower()
+    if re.search(r"(?<!\w)(?:cüdo|cudo|judo|rəsullu)", t): return "Cüdo"
+    if re.search(r"(?<!\w)(?:gimnast|vasileva)", t): return "Gimnastika"
+    return detect_cat(title or "", "")
+
+def tg_add_link(url, title_hint=""):
+    """Linkdən başlıq/şəkil/tarix götürüb Qalmaqal xəbəri kimi əlavə edir."""
+    title, img, iso = title_hint.strip(), "", ""
+    try:
+        h = http_get(url, timeout=15)
+        if not title:
+            m = re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', h, re.I) or re.search(r"<title[^>]*>(.*?)</title>", h, re.I | re.S)
+            title = strip_html(m.group(1)) if m else ""
+        img = abs_url(url, og_image(h) or "")
+        m = re.search(r'article:published_time["\'][^>]+content=["\']([^"\']+)', h, re.I) or re.search(r'"datePublished"\s*:\s*"([^"]+)"', h)
+        if m: iso = to_iso(m.group(1))
+    except Exception as e:
+        print("[tg fetch]", e)
+    if not title:
+        return None, "Səhifəni oxuya bilmədim. Linki başlıqla birlikdə göndərin:\n<link>\n<başlıq>"
+    with _tglock:
+        items = load_user_dossier()
+        if any(i.get("link") == url for i in items) or any(d["link"] == url for d in DOSSIER):
+            return None, "Bu link artıq saytda var."
+        site = urlparse(url).netloc.replace("www.", "")
+        it = {"id": "tg_" + stable_id(url), "title": title[:220], "summary": "", "body": "",
+              "category": _tg_topic_cat(title), "image": img, "author": site, "link": url, "source": site, "site": site,
+              "date": iso or datetime.now(timezone.utc).isoformat(), "manual": False, "dossier": True}
+        items.append(it); _jsave(UDOS_FILE, items)
+    return it, ""
+
+def tg_handle(chat, text):
+    st = _jload(TG_FILE, {})
+    text = (text or "").strip()
+    if text.startswith("/baglan"):
+        if text.split(" ", 1)[-1].strip() == ADMIN_PASSWORD:
+            st["chat"] = chat; _jsave(TG_FILE, st)
+            return _tg_say(chat, "✓ Bağlandı. İndi mənə göndərə bilərsiniz:\n• link — Qalmaqal xəbəri kimi əlavə olunur\n• mətn (1-ci sətir başlıq) — qaralama kimi saxlanılır\n/siyahi — son əlavələr\n/sil <id> — sil\n/yayimla <id> — qaralamanı dərc et")
+        return _tg_say(chat, "Parol yanlışdır.")
+    if st.get("chat") != chat:
+        return _tg_say(chat, "Bu bot bağlıdır. Sahibi /baglan <admin parolu> yazmalıdır.")
+    if text.startswith("/siyahi"):
+        ud = load_user_dossier()[-10:]; dr = _jload(DRAFTS_FILE, [])[-10:]
+        lines = ["Xəbərlər:"] + ["%s — %s" % (i["id"], i["title"][:60]) for i in ud] + ["", "Qaralamalar:"] + ["%s — %s" % (i["id"], i["title"][:60]) for i in dr]
+        return _tg_say(chat, "\n".join(lines))
+    if text.startswith("/sil"):
+        key = text.split(" ", 1)[-1].strip()
+        with _tglock:
+            ud = load_user_dossier(); dr = _jload(DRAFTS_FILE, [])
+            n = len(ud) + len(dr)
+            ud = [i for i in ud if i["id"] != key]; dr = [i for i in dr if i["id"] != key]
+            _jsave(UDOS_FILE, ud); _jsave(DRAFTS_FILE, dr)
+        return _tg_say(chat, "✓ Silindi." if len(ud) + len(dr) < n else "Belə id tapılmadı.")
+    if text.startswith("/yayimla"):
+        key = text.split(" ", 1)[-1].strip()
+        with _tglock:
+            dr = _jload(DRAFTS_FILE, []); d = next((i for i in dr if i["id"] == key), None)
+            if not d:
+                return _tg_say(chat, "Belə qaralama tapılmadı. /siyahi yazın.")
+            now = datetime.now(timezone.utc)
+            art = {"id": "man_" + str(int(time.time() * 1000)), "title": d["title"], "summary": d["body"][:200],
+                   "body": d["body"], "category": _tg_topic_cat(d["title"]), "image": "", "author": "Redaksiya",
+                   "link": "", "source": "Redaksiya", "site": "", "date": now.isoformat(), "manual": True,
+                   "top_until": (now + timedelta(days=TOP_DAYS)).isoformat()}
+            items = load_manual(); items.insert(0, art); save_manual(items)
+            _jsave(DRAFTS_FILE, [i for i in dr if i["id"] != key])
+        return _tg_say(chat, "✓ Dərc olundu: %s/xeber/%s" % (SITE, art["id"]))
+    m = re.search(r"https?://\S+", text)
+    if m:
+        url = m.group(0).rstrip(").,")
+        hint = text.replace(m.group(0), "").strip()
+        it, err = tg_add_link(url, hint)
+        if not it:
+            return _tg_say(chat, err)
+        return _tg_say(chat, "✓ Əlavə olundu (Qalmaqal · %s):\n%s\n%s/xeber/%s\nSilmək üçün: /sil %s" % (it["category"], it["title"], SITE, it["id"], it["id"]))
+    if "\n" in text and len(text) > 80:
+        title, body = text.split("\n", 1)
+        with _tglock:
+            dr = _jload(DRAFTS_FILE, []); did = "q" + str(int(time.time()))
+            dr.append({"id": did, "title": title.strip()[:220], "body": body.strip()}); _jsave(DRAFTS_FILE, dr)
+        return _tg_say(chat, "Qaralama saxlanıldı (hələ dərc olunmayıb).\nDərc etmək üçün: /yayimla %s\nSilmək üçün: /sil %s" % (did, did))
+    return _tg_say(chat, "Link göndərin (xəbər əlavə etmək üçün) və ya mətn göndərin: 1-ci sətir başlıq, sonra mətn.")
+
+def telegram_loop():
+    if not TELEGRAM_TOKEN:
+        return
+    offset = 0
+    print("[telegram] aktivdir")
+    while True:
+        try:
+            r = _tg_api("getUpdates", timeout=50, offset=offset, allowed_updates=["message"])
+            for upd in r.get("result", []):
+                offset = upd["update_id"] + 1
+                msg = upd.get("message") or {}
+                if (msg.get("chat") or {}).get("type") != "private":
+                    continue
+                try:
+                    tg_handle(msg["chat"]["id"], msg.get("text") or msg.get("caption") or "")
+                except Exception as e:
+                    print("[telegram handle]", e)
+        except Exception as e:
+            print("[telegram]", str(e)[:120]); time.sleep(15)
+
 # ---- Sorğu (poll) ----
 POLL = {"question": "", "options": [], "active": False}
 
@@ -1148,7 +1292,7 @@ def rss_xml():
 def build_news():
     items = load_manual() + public_live()
     have_links = {i.get("link") for i in items}
-    items += [dict(d) for d in DOSSIER if d["link"] not in have_links]
+    items += [dict(d) for d in all_dossier() if d["link"] not in have_links]
     with _slock:
         for it in items:
             it["views"] = STATS.get(it["id"], {}).get("views", 0)
@@ -1270,7 +1414,7 @@ def find_article(aid):
         for it in list(LIVE):
             if it.get("id") == aid:
                 return it
-    for it in DOSSIER:
+    for it in all_dossier():
         if it.get("id") == aid:
             return it
     return None
@@ -1289,7 +1433,7 @@ def article_page(it, body, img):
     slug = CAT_SLUGS.get(it.get("category", ""), "")
     cat_link = ('<a href="/%s">%s</a>' % (slug, cat)) if slug else cat
     try:
-        pool = load_manual() + public_live() + DOSSIER
+        pool = load_manual() + public_live() + all_dossier()
     except Exception:
         pool = []
     rel = [r for r in pool if r.get("category") == it.get("category") and r.get("id") != it.get("id")][:6]
@@ -1332,7 +1476,7 @@ def article_page(it, body, img):
         '<p style="margin-top:24px"><a href="/">İdman24 əsas səhifə</a></p></article></body></html>')
 
 def sitemap_xml():
-    items = (load_manual() + public_live())[:400] + list(DOSSIER)
+    items = (load_manual() + public_live())[:400] + all_dossier()
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     urls = ['<url><loc>https://idman24.com/</loc><lastmod>%s</lastmod><changefreq>hourly</changefreq><priority>1.0</priority></url>' % today]
     for sl in CAT_SLUGS.values():
@@ -1985,6 +2129,7 @@ def main():
     print("\n  İdman24 başlayır...")
     if LIVE: print(f"  {len(LIVE)} xəbər keşdən dərhal yükləndi.")
     threading.Thread(target=refresher, daemon=True).start()
+    threading.Thread(target=telegram_loop, daemon=True).start()
     host = "0.0.0.0" if IS_HOSTED else "127.0.0.1"
     if IS_HOSTED:
         print(f"  Server hostinqdə işləyir, port {PORT}")
