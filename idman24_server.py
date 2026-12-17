@@ -2299,7 +2299,7 @@ function render(){if(CURRENT==="Əlaqə"){document.getElementById("hero").innerH
     if(AD_DATA&&AD_DATA.active&&AD_DATA.image){prefix+=`<a class="adbanner" href="${esc(AD_DATA.link||'#')}" target="_blank" rel="noopener"><img src="${esc(AD_DATA.image)}" alt="reklam"><span class="adtag">Reklam</span></a>`;}
     prefix+=pollHtml();
     const trend=[...ALL].filter(x=>x.views>0).sort((a,b)=>b.views-a.views).slice(0,5);
-    if(trend.length>=3){prefix+=`<div class="section-h"><h2>🔥 Ən çox oxunan</h2></div><div class="trend">${trend.map((i,n)=>`<div class="tcard" onclick='openModal("${i.id}")'><span class="tnum">${n+1}</span><div><div class="tt">${esc(i.title)}</div><small style="color:var(--muted)">${esc(i.source)} · 👁 ${i.views}</small></div></div>`).join("")}</div>`;}
+    if(trend.length>=3){prefix+=`<div class="section-h"><h2>🔥 Ən çox oxunan</h2></div><div class="trend">${trend.map((i,n)=>`<div class="tcard" onclick='openModal("${i.id}")'><span class="tnum">${n+1}</span><div><div class="tt">${esc(i.title)}</div><small style="color:var(--muted)">${esc(i.source)} · ${fmtTime(i.date)}</small></div></div>`).join("")}</div>`;}
   }
   const shown=rest.slice(0,SHOWN);
   const moreBtn=rest.length>SHOWN?`<div style="text-align:center;margin:22px 0"><button class="morebtn" onclick="showMore()">Daha çox xəbər göstər (${rest.length-SHOWN})</button></div>`:"";
@@ -2328,7 +2328,7 @@ async function loadWidgetJudo(){const box=document.getElementById("wJudo");if(!b
 function cardHtml(i){return `<div class="card" onclick='openModal("${i.id}")'>
   <div class="thumb ${i.image?'':'no-img'}" ${i.image?`style="background-image:url('${esc(i.image)}')"`:''}><span class="tag">${badge(i)}</span></div>
   <div class="c-body"><h3>${esc(i.title)}</h3>${i.summary?`<p>${esc(i.summary)}</p>`:""}
-    <div class="foot"><span style="color:var(--accent)">${esc(i.source)}</span><span>${i.views?`👁 ${i.views} · `:""}${fmtTime(i.date)}</span></div></div></div>`;}
+    <div class="foot"><span style="color:var(--accent)">${esc(i.source)}</span><span>${fmtTime(i.date)}</span></div></div></div>`;}
 function pollHtml(){const p=POLL_DATA;if(!p||!p.active||!(p.options&&p.options.length>=2))return"";
   const total=p.options.reduce((s,o)=>s+(o.votes||0),0);
   const voted=localStorage.getItem("idman24_pollvoted")===p.question;
