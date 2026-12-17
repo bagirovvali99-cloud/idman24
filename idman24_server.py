@@ -1407,13 +1407,15 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        if ctype.startswith("text/html") or ctype.startswith("application/json"):
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/":
-            return self._send(200, PAGE, "text/html; charset=utf-8")
+            return self._send(200, PAGE.replace("__BUILD__", BUILD), "text/html; charset=utf-8")
         if u.path == "/api/news":
             items = load_manual() + public_live()
             have_links = {i.get("link") for i in items}
@@ -1446,7 +1448,7 @@ class H(BaseHTTPRequestHandler):
                     feat = dict(FEATURED["item"]); feat["views"] = STATS.get(fid, {}).get("views", 0)
                     items.append(feat)   # siyahıdan düşsə belə açıla bilsin
             return self._send(200, {"updated": UPDATED, "categories": CATEGORIES, "items": items,
-                                    "featured": feat["id"] if feat else ""})
+                                    "featured": feat["id"] if feat else "", "build": BUILD})
         if u.path == "/api/ad":
             return self._send(200, AD)
         if u.path == "/api/poll":
@@ -2105,7 +2107,7 @@ footer{border-top:1px solid var(--line);text-align:center;padding:26px;color:var
 <div class="modal" id="adminModal" onclick="if(event.target===this)closeAdmin()"><div class="modal-box"><div id="adminInner"></div></div></div>
 <div class="dash" id="dash"><aside class="dashnav" id="dashNav"></aside><main class="dashmain" id="dashMain"></main></div>
 <script>
-let FEATURED_ID="",FEAT_Q="";
+const BUILD="__BUILD__";let FEATURED_ID="",FEAT_Q="";
 let CURRENT="Hamısı",SEARCH="",ALL=[],CATS=["Hamısı"],UPDATED=null,PW="",AD_DATA=null,POLL_DATA=null,FAV_EDIT=false;
 let FAVS=[];try{FAVS=JSON.parse(localStorage.getItem("idman24_favs")||"[]");}catch(e){FAVS=[];}
 function saveFavs(){try{localStorage.setItem("idman24_favs",JSON.stringify(FAVS));}catch(e){}}
@@ -2114,7 +2116,8 @@ function fmtTime(iso){if(!iso)return"";const d=new Date(iso),diff=(Date.now()-d)
  if(diff<60)return"indicə";if(diff<3600)return Math.floor(diff/60)+" dəq əvvəl";if(diff<86400)return Math.floor(diff/3600)+" saat əvvəl";
  if(diff<604800)return Math.floor(diff/86400)+" gün əvvəl";return d.toLocaleDateString("az-AZ",d.getFullYear()===new Date().getFullYear()?{day:"numeric",month:"long"}:{day:"numeric",month:"long",year:"numeric"});}
 async function load(){
-  try{const d=await (await fetch("/api/news")).json();ALL=d.items||[];CATS=d.categories||CATS;UPDATED=d.updated;FEATURED_ID=d.featured||"";}
+  try{const d=await (await fetch("/api/news")).json();ALL=d.items||[];CATS=d.categories||CATS;UPDATED=d.updated;FEATURED_ID=d.featured||"";
+    if(d.build&&d.build!==BUILD&&!sessionStorage.getItem("idman24_rl_"+d.build)){try{sessionStorage.setItem("idman24_rl_"+d.build,"1");}catch(e){}location.reload();return;}}
   catch(e){document.getElementById("status").textContent="Server ilə əlaqə yoxdur.";return;}
   try{AD_DATA=await (await fetch("/api/ad")).json();}catch(e){AD_DATA=null;}
   try{POLL_DATA=await (await fetch("/api/poll")).json();}catch(e){POLL_DATA=null;}
@@ -2714,6 +2717,9 @@ setInterval(silentRefresh,600000);
 if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{});}
 </script></body></html>"""
 
+
+import hashlib
+BUILD = hashlib.md5(PAGE.encode("utf-8")).hexdigest()[:10]   # səhifə versiyası — köhnə açıq tablar özü yenilənir
 
 if __name__ == "__main__":
     main()
