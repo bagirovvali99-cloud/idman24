@@ -114,7 +114,7 @@ AZ_WORDS = ["azərbaycan","azərbaycanlı","milli","yığma","federasiya","afba"
 
 # İzləmə siyahısı: bu mövzular haqqında mənfi xəbərlər ən yuxarıda göstərilir
 WATCH_WORDS = ["gimnastika","gimnast","agf","qayıbov","qayibov","gayibov","vasileva","vasilyeva",
-    "cüdo","cudo","judo","cüdoçu","acf"]
+    "cüdo","cudo","judo","cüdoçu","acf","natiq bağırov","natiq bagirov"]
 _WATCH_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in WATCH_WORDS) + ")")
 
 def detect_watch(title, summary=""):
@@ -551,8 +551,17 @@ def save_hot():
         print("[save_hot]", e)
 
 # ---- Dosye: arxivdən seçilmiş real xəbərlər (orijinal mənbə və tarixlə) ----
+DOS_BODY = {
+    9: "Stopnarkotik.az APA-ya istinadən yazır ki, Mariana Vasileva gənclər və idman nazirinin müavini vəzifəsindən azad edilib.\n\n"
+       "Saytın xatırlatdığına görə, bundan əvvəl Gimnastika Etikası Fondunun (GEF) İntizam Komissiyası bədii gimnastika üzrə Azərbaycan yığmasının sabiq baş məşqçisinə, hazırkı baş məşqçiyə, bir məşqçiyə və Azərbaycan Gimnastika Federasiyasına sanksiya tətbiq etmişdi. GEF-in məlumatında 2023-cü ildə gimnastlara qarşı fiziki və psixoloji zorakılıq iddiası ilə ittiham irəli sürüldüyü bildirilirdi.\n\n"
+       "Həmin qərara əsasən, Vasileva 8 il müddətinə FIG-in himayəsi altında keçirilən tədbirlərdən kənarlaşdırılıb və ona ömürlük baş məşqçi vəzifəsi tutmaq qadağan edilib.\n\nTam mətn orijinal mənbədədir.",
+    10: "AzPolitika yazır ki, gənclər və idman nazirinin müavini Mariana Vasileva müvafiq sərəncamla vəzifəsindən azad olunub.\n\n"
+        "Sayt xatırladır ki, yanvarın əvvəlində mətbuatda onun idmançılara qarşı fiziki zorakılıqda günahlandırıldığı və diskvalifikasiya edildiyi barədə xəbərlər yayılmışdı.\n\n"
+        "Məqalədə Vasilevanın tərcümeyi-halı da verilir: 1974-cü ildə Bolqarıstanda doğulub, 2007-ci ildə Azərbaycan Gimnastika Federasiyasına məşqçi kimi dəvət olunub, 2009-cu ildən bədii gimnastika yığmasının baş məşqçisi olub, 2021-ci ilin noyabrında nazir müavini təyin edilib.\n\nTam mətn orijinal mənbədədir.",
+}
+
 def _dos(i, title, link, source, site, date, cat, image=""):
-    return {"id": "dos_%d" % i, "title": title, "summary": "", "body": "", "category": cat, "image": image,
+    return {"id": "dos_%d" % i, "title": title, "summary": "", "body": DOS_BODY.get(i, ""), "category": cat, "image": image,
             "author": source, "link": link, "source": source, "site": site, "date": date,
             "manual": False, "dossier": True}
 DOSSIER = [
@@ -1314,8 +1323,9 @@ def enrich(url):
         data = {"image": abs_url(url, raw_img), "body": body}
     except Exception:
         data = {"image": "", "body": ""}
-    with _lock:
-        ENRICH[url] = data
+    if data.get("body") or data.get("image"):      # boş nəticəni yadda saxlama — növbəti dəfə yenidən cəhd et
+        with _lock:
+            ENRICH[url] = data
     return data
 
 def background_enrich():
@@ -2131,7 +2141,7 @@ function saveFavs(){try{localStorage.setItem("idman24_favs",JSON.stringify(FAVS)
 const esc=s=>(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function fmtTime(iso){if(!iso)return"";const d=new Date(iso),diff=(Date.now()-d)/1000;if(isNaN(diff))return"";
  if(diff<60)return"indicə";if(diff<3600)return Math.floor(diff/60)+" dəq əvvəl";if(diff<86400)return Math.floor(diff/3600)+" saat əvvəl";
- if(diff<604800)return Math.floor(diff/86400)+" gün əvvəl";return d.toLocaleDateString("az-AZ",d.getFullYear()===new Date().getFullYear()?{day:"numeric",month:"long"}:{day:"numeric",month:"long",year:"numeric"});}
+ if(diff<604800)return Math.floor(diff/86400)+" gün əvvəl";const AYLAR=["yanvar","fevral","mart","aprel","may","iyun","iyul","avqust","sentyabr","oktyabr","noyabr","dekabr"];return d.getDate()+" "+AYLAR[d.getMonth()]+(d.getFullYear()===new Date().getFullYear()?"":" "+d.getFullYear());}
 async function load(){
   try{const d=await (await fetch("/api/news")).json();ALL=d.items||[];CATS=d.categories||CATS;UPDATED=d.updated;FEATURED_ID=d.featured||"";SPOT=d.spot||[];
     if(d.build&&d.build!==BUILD&&!sessionStorage.getItem("idman24_rl_"+d.build)){try{sessionStorage.setItem("idman24_rl_"+d.build,"1");}catch(e){}location.reload();return;}}
