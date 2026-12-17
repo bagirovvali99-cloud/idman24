@@ -628,10 +628,6 @@ DOSSIER = [
     _dos(17, "Bu çəkidə əvəzsizəm, Federasiya məni uzaqlaşdırdı",
          "https://axar.az/news/idman/1037270.html", "Axar.az", "axar.az", "2025-11-27T09:33:00+00:00", "Cüdo",
          "https://axar.az/media/2025/08/29/tuncay-shamil.jpg"),
-    _dos(18, "Sadıq Sadıqov cüdo federasiyasında postundan getdi",
-         "https://allsport.az/sadiq-sadiqov-da-cudo-federasiyasindaki-postunu-itirdi/",
-         "Allsport", "allsport.az", "2021-11-01T15:26:00+00:00", "Cüdo",
-         "https://allsport.az/wp-content/uploads/2020/06/1551290860_725a0929-e1592810676463.jpg"),
 ]
 
 # ---- Sorğu (poll) ----
