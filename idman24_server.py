@@ -177,6 +177,11 @@ def http_get(url, timeout=12):
     except Exception:
         return raw.decode("utf-8", "replace")
 
+def stable_id(text):
+    """Sabit ID — server yenidən başlayanda xəbər ünvanları (/xeber/...) dəyişmir."""
+    import hashlib as _h
+    return str(int(_h.md5((text or "").encode("utf-8")).hexdigest()[:15], 16))
+
 def strip_html(s):
     if not s: return ""
     s = re.sub(r"(?is)<(script|style).*?</\1>", " ", s)
@@ -256,7 +261,7 @@ def parse_feed(xml_str, feed):
             m = re.search(r'<img[^>]+src=["\']([^"\']+)["\']', desc or "")
             if m: img = m.group(1)
         out.append({
-            "id": "rss_" + str(abs(hash(link or title))),
+            "id": "rss_" + stable_id(link or title),
             "title": title, "summary": strip_html(desc)[:300], "body": "",
             "category": feed.get("force_cat") or detect_cat(title, cat), "image": img,
             "author": feed["name"], "link": link, "source": feed["name"],
@@ -324,7 +329,7 @@ def scrape_one(sc):
             seen.add(full)
             thumb = pending_img.get(full, "")
             out.append({
-                "id": "scr_" + str(abs(hash(full))),
+                "id": "scr_" + stable_id(full),
                 "title": title[:200], "summary": "", "body": "",
                 "category": sc["category"] or detect_cat(title, ""), "image": thumb,
                 "author": sc["name"], "link": full, "source": sc["name"],
@@ -1643,7 +1648,10 @@ class H(BaseHTTPRequestHandler):
             aid = u.path.split("/xeber/", 1)[1].strip("/")
             it = find_article(aid)
             if not it:
-                self.send_response(302); self.send_header("Location", "/"); self.end_headers(); return
+                return self._send(404, '<!DOCTYPE html><html lang="az"><head><meta charset="UTF-8"><meta name="robots" content="noindex">'
+                                  '<title>Xəbər tapılmadı - İdman24</title></head><body style="background:#0a0e17;color:#eaf0fb;font-family:system-ui;text-align:center;padding:60px">'
+                                  '<h1>Xəbər tapılmadı</h1><p><a style="color:#00e6a8" href="/">İdman24 əsas səhifə</a></p></body></html>',
+                                  "text/html; charset=utf-8")
             body, img = it.get("body", ""), it.get("image", "")
             if not it.get("manual") and it.get("link") and (not body or not img):
                 e = enrich(it["link"]); body = body or e.get("body", ""); img = img or e.get("image", "")
@@ -1990,7 +1998,7 @@ def main():
 # ============================ SƏHİFƏ (UI) ============================
 PAGE = r"""<!DOCTYPE html><html lang="az"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0a0e17">
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0a0e17">
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="/icon.svg">
 __HEAD__
 <style>
