@@ -19,7 +19,7 @@ import os, re, json, html, ssl, time, base64, mimetypes, threading, webbrowser, 
 import urllib.request
 from email.message import EmailMessage
 from email.utils import parsedate_to_datetime
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote
@@ -49,6 +49,8 @@ GEO_FILE = os.path.join(DATA_DIR, "idman24_geo.json")
 DAILY_FILE = os.path.join(DATA_DIR, "idman24_daily.json")
 AD_FILE = os.path.join(DATA_DIR, "idman24_ad.json")
 POLL_FILE = os.path.join(DATA_DIR, "idman24_poll.json")
+FEATURED_FILE = os.path.join(DATA_DIR, "idman24_featured.json")
+HOT_FILE = os.path.join(DATA_DIR, "idman24_hot.json")
 # Şərhlərdə qadağan sözlər (hostinqdə IDMAN24_BANNED=söz1,söz2 ilə təyin edin)
 BANNED_WORDS = [w.strip() for w in os.environ.get("IDMAN24_BANNED", "").lower().split(",") if w.strip()]
 # Əlaqə mesajları üçün e-poçt (hostinqdə dəyişən kimi qoyulur, kodda görünmür):
@@ -67,6 +69,12 @@ FEEDS = [
      "sport_only": False, "force_cat": "Döyüş İdmanı"},
     {"name": "F-1.az", "url": "https://www.f-1.az/category/formula-1/xeberler/feed/", "site": "f-1.az",
      "sport_only": False, "force_cat": "Formula 1"},
+    # Tənqidi / müstəqil saytlar (ümumi lent — yalnız idman yazıları süzülür):
+    {"name": "Qafqazinfo İdman", "url": "https://qafqazinfo.az/rss", "site": "qafqazinfo.az", "sport_only": True},
+    {"name": "Modern.az İdman",  "url": "https://modern.az/rss",     "site": "modern.az",     "sport_only": True},
+    {"name": "Minval İdman",     "url": "https://minval.az/feed",    "site": "minval.az",     "sport_only": True},
+    {"name": "Futbolinfo",       "url": "https://futbolinfo.az/feed/", "site": "futbolinfo.az", "sport_only": False, "force_cat": "Futbol"},
+    {"name": "Allsport",         "url": "https://allsport.az/feed/",   "site": "allsport.az",   "sport_only": False},
 ]
 
 # Federasiya saytları (RSS yoxdur — xəbər səhifəsi birbaşa oxunur)
@@ -77,7 +85,51 @@ SCRAPERS = [
      "category": "Gimnastika", "pat": r'https://agf\.az/az/news/(?!archive|page/)[A-Za-z0-9\-]+\d+'},
     {"name": "Milli Olimpiya Komitəsi", "url": "https://www.olympic.az/articles", "site": "olympic.az",
      "category": "", "pat": r'https://www\.olympic\.az/news/[A-Za-z0-9\-]+'},
+    {"name": "Yeni Avaz İdman",        "url": "https://www.yeniavaz.com/az/menu/6/idman", "site": "yeniavaz.com",
+     "category": "", "pat": r'https://(?:www\.)?yeniavaz\.com/az/news/\d+/[A-Za-z0-9\-]+'},
+    # Tənqidi idman saytları (Hadisə, Araşdırma bölmələri)
+    {"name": "Sportinfo",              "url": "https://www.sportinfo.az/", "site": "sportinfo.az",
+     "category": "", "pat": r'https://(?:www\.)?sportinfo\.az/idman_xeberleri/[a-z_]+/\d+\.html'},
+    {"name": "Big.az İdman",           "url": "https://big.az/idman-xeberleri/", "site": "big.az",
+     "category": "", "pat": r'https://(?:www\.)?big\.az/\d+-[a-z0-9\-]+\.html'},
+    {"name": "Sportal",                "url": "https://sportal.az/", "site": "sportal.az",
+     "category": "", "pat": r'https://(?:www\.)?sportal\.az/news/\d+/[a-z0-9\-]+'},
+    {"name": "Allsport",               "url": "https://allsport.az/", "site": "allsport.az",
+     "category": "", "pat": r'https://(?:www\.)?allsport\.az/(?!category/|tag/|author/|page/|usaq-futbolu/|iran-pro-liqasi/)[a-z0-9]+(?:-[a-z0-9]+)+/$'},
 ]
+
+# ---------- Qalmaqal / mənfi xəbər aşkarlanması ----------
+HOT_WORDS = ["qalmaqal","skandal","şok","rüsvay","biabır","rəzil","fiasko","ifşa","iddia","ittiham","korrupsiya",
+    "rüşvət","saxta","saxtakar","dopinq","diskvalifikasiya","cərimə","cəza","qadağa","sanksiya","istefa","qovul",
+    "işdən çıxar","uzaqlaşdır","həbs","saxlanıl","cinayət","dalaş","dava salıb","dava düşüb","kütləvi dava","mübahisə","münaqişə",
+    "etiraz","şikayət","tənqid","böhran","borc","maaş","məbləğ","vəsait","xərc","itirdi","itirərək","məğlub oldu","məğlub edildi","məğlubiyyət",
+    "uduzdu","uğursuz","nakam","heç nə qazan","medalsız","mübarizəni dayandır","yarışı tərk","növbəti mərhələyə vəsiqə qazana bilmə","çempionatdan kənar","hakim səhvi","hakim qalmaqalı",
+    "araşdırma","prokuror","məhkəmə","sui-istifadə","mənimsə","talan","oğurl","zədə",
+    "xəsarət","ölüm","həyatını itir","faciə","qəza","təxribat","təhqir","söyüş","döyüb","vurub","kəsildi",
+    "bağlandı","ləğv","dağıl","sensasiya","gizli","pərdəarxası","dedi-qodu","fırıldaq","aldad","yalan","intriqa","biabırçılıq","rüsvayçılıq","qəzəb","hiddət","üsyan","narazı","narazılıq","dedi-qodu","söz-söhbət","şübhə","şübhəli","qanunsuz","qanun pozuntusu","cinayət işi","şikayət","ittiham olunur","günahlandır","hesabat vermir","gecikib","gecikdirilib","ödənilmir","ödənilməyib","pul yoxdur","maliyyə problem","xəbərsiz","kənarlaşdır","vəzifədən","işdən azad","kontraktı ləğv","itirir","geriləyib","geriləyir","pis nəticə","ən pis","uğursuzluq","rəzalət","faciəvi","qorxulu","təhdid","hədələ","kobud","dalaş","nə baş verir","kim cavab","səssizlik","susur","cavab vermir","açıqlama vermir","yalançı","fərqinə varmır"]
+AZ_WORDS = ["azərbaycan","azərbaycanlı","milli","yığma","federasiya","afba","affa","qarabağ","neftçi","zirə",
+    "turan","araz","kəpəz","sumqayıt","şamaxı","qəbələ","bakı","cüdoçumuz","güləşçimiz","boksçumuz","gimnastımız",
+    "idmançımız","futbolçumuz","klubumuz","komandamız","təmsilçimiz","nazirlik","gənclər və idman","olimpiya komitəsi",
+    "premyer liqa","i liqa","bizimkilər","yerli","ölkəmiz","respublika"]
+
+# İzləmə siyahısı: bu mövzular haqqında mənfi xəbərlər ən yuxarıda göstərilir
+WATCH_WORDS = ["gimnastika","gimnast","agf","qayıbov","qayibov","gayibov","vasileva","vasilyeva",
+    "cüdo","cudo","judo","cüdoçu","acf"]
+_WATCH_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in WATCH_WORDS) + ")")
+
+def detect_watch(title, summary=""):
+    return bool(_WATCH_RX.search(((title or "") + " " + (summary or "")[:300]).lower()))
+
+_HOT_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in HOT_WORDS) + ")")   # söz əvvəlindən ("bitirdi" ≠ "itirdi")
+_AZ_RX  = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in AZ_WORDS) + ")")
+
+def detect_hot(title, summary="", site=""):
+    t = (title or "").lower()
+    if not _HOT_RX.search(t):                        # mənfi söz BAŞLIQDA olmalıdır
+        return False
+    hay = t + " " + (summary or "")[:300].lower()
+    # xarici skandallar yox — Azərbaycan konteksti tələb olunur (federasiya saytları istisna)
+    return bool(_AZ_RX.search(hay)) or bool(_WATCH_RX.search(hay)) or site in ("judo.az","agf.az","olympic.az","awf.az","sportinfo.az","sportal.az","futbolinfo.az","allsport.az")
 
 CAT_RULES = [
     ("Futbol", ["futbol","premyer","çempionlar liqası","uefa","fifa","dç-","dç ","transfer","qarabağ","neftçi","səbail","sabah","zirə","turan","araz","kəpəz","messi","ronaldo","real madrid","barselona","la liqa","premyer liqa","penalti","hetrik","qapıçı","tottenhem","arsenal","çelsi","mançester","liverpul","yuventus","bavariya","psj","atletiko"]),
@@ -210,14 +262,25 @@ def parse_feed(xml_str, feed):
 # ============================ FEDERASİYA SAYTLARI (scrape) ============================
 AZ_MONTHS = {"yanvar":1,"fevral":2,"mart":3,"aprel":4,"may":5,"iyun":6,
              "iyul":7,"avqust":8,"sentyabr":9,"oktyabr":10,"noyabr":11,"dekabr":12}
-_CAT_LABELS = ["Əsas xəbərlər","Beynəlxalq turnirlər","Yerli turnirlər","Müsahibələr","Müsahibə","Digər"]
+_CAT_LABELS = ["İDMAN","Əsas xəbərlər","Beynəlxalq turnirlər","Yerli turnirlər","Müsahibələr","Müsahibə","Digər"]
+
+_MON_RX = r"(?:yan|fev|mar|apr|may|iyn|iyl|iyu|avq|sen|okt|noy|dek)[a-zəçşöüğı]*\.?"
+
+def _month_num(word):
+    w = word.lower().rstrip(".")
+    if w in AZ_MONTHS: return AZ_MONTHS[w]
+    if w.startswith("iy"): return 6 if "n" in w else 7
+    return {"yan":1,"fev":2,"mar":3,"apr":4,"may":5,"avq":8,"sen":9,"okt":10,"noy":11,"dek":12}.get(w[:3])
 
 def parse_az_date(text):
-    m = re.search(r"(\d{1,2})\s+(" + "|".join(AZ_MONTHS) + r")\s*,?\s*(\d{4})", text, re.I)
+    m = re.search(r"(\d{1,2})\s+(" + _MON_RX + r")\s*,?\s*(\d{4})(?:\s*[,\-]?\s*(\d{1,2}):(\d{2}))?", text, re.I)
     if m:
         try:
-            return datetime(int(m.group(3)), AZ_MONTHS[m.group(2).lower()], int(m.group(1)),
-                            tzinfo=timezone.utc).isoformat()
+            mon = _month_num(m.group(2))
+            if m.group(4):   # saat varsa — Bakı vaxtı (UTC+4)
+                return datetime(int(m.group(3)), mon, int(m.group(1)), int(m.group(4)), int(m.group(5)),
+                                tzinfo=timezone(timedelta(hours=4))).astimezone(timezone.utc).isoformat()
+            return datetime(int(m.group(3)), mon, int(m.group(1)), tzinfo=timezone.utc).isoformat()
         except Exception:
             pass
     return datetime.now(timezone.utc).isoformat()
@@ -227,7 +290,7 @@ def clean_fed_title(text):
     iso = parse_az_date(t)
     t = t.replace("Ətraflı", " ")
     # tarixi (+ istəyə bağlı saatı) hər yerdən sil: "19 iyun 2026 - 19:55" və ya "19 iyun 2026"
-    t = re.sub(r"\d{1,2}\s+(?:" + "|".join(AZ_MONTHS) + r")\s*,?\s*\d{4}(?:\s*-\s*\d{1,2}:\d{2})?",
+    t = re.sub(r"\d{1,2}\s+" + _MON_RX + r"\s*,?\s*\d{4}(?:\s*[,\-]?\s*\d{1,2}:\d{2})?",
                " ", t, flags=re.I)
     t = re.sub(r"^\s*-?\s*\d{1,2}:\d{2}\s*", " ", t)              # qalıq saat
     for lbl in _CAT_LABELS:                                       # kateqoriya etiketi
@@ -242,19 +305,23 @@ def scrape_one(sc):
         # Bütün linkləri tut (nisbi VƏ tam), sonra mütləqə çevirib pattern-lə süz
         rx = re.compile(r'<a[^>]+href="([^"#]+)"[^>]*>(.*?)</a>', re.I | re.S)
         pat = re.compile(sc["pat"])
-        seen = set()
+        seen, pending_img = set(), {}
         for href, inner in rx.findall(h):
             full = abs_url(sc["url"], href)
             if not pat.search(full) or full in seen:
                 continue
-            seen.add(full)
+            mi = re.search(r'<img[^>]+(?:data-src|src)="([^"]+)"', inner, re.I)
+            if mi and "judo.az" not in full:
+                pending_img.setdefault(full, abs_url(full, mi.group(1)))
             title, iso = clean_fed_title(inner)
             if len(title) < 8:
-                continue
+                continue            # yalnız şəkil olan link — başlıqlı linki gözlə
+            seen.add(full)
+            thumb = pending_img.get(full, "")
             out.append({
                 "id": "scr_" + str(abs(hash(full))),
                 "title": title[:200], "summary": "", "body": "",
-                "category": sc["category"] or detect_cat(title, ""), "image": "",
+                "category": sc["category"] or detect_cat(title, ""), "image": thumb,
                 "author": sc["name"], "link": full, "source": sc["name"],
                 "site": sc["site"], "date": iso, "manual": False,
             })
@@ -296,6 +363,17 @@ def save_cache():
         json.dump(d, open(CACHE_FILE, "w", encoding="utf-8"), ensure_ascii=False)
     except Exception as e:
         print("[save_cache]", e)
+
+TOP_DAYS = 7   # redaksiya xəbəri neçə gün başlıqda (yuxarıda) qalsın
+
+def top_until_default(it):
+    """Əlavə olunma tarixindən TOP_DAYS sonra — köhnə xəbərlər üçün (top_until sahəsi yoxdur)."""
+    try:
+        d = datetime.fromisoformat((it.get("date") or "").replace("Z", "+00:00"))
+        if d.tzinfo is None: d = d.replace(tzinfo=timezone.utc)
+        return (d + timedelta(days=TOP_DAYS)).isoformat()
+    except Exception:
+        return ""
 
 def load_manual():
     try:
@@ -432,6 +510,40 @@ def save_ad():
         json.dump(AD, open(AD_FILE, "w", encoding="utf-8"), ensure_ascii=False)
     except Exception as e:
         print("[save_ad]", e)
+
+# ---- Manşet (əsas səhifənin böyük xəbəri) — admin seçir ----
+FEATURED = {}   # {"id":..., "item": {...snapshot...}}
+
+def load_featured():
+    global FEATURED
+    try:
+        if os.path.exists(FEATURED_FILE):
+            FEATURED = json.load(open(FEATURED_FILE, encoding="utf-8")) or {}
+    except Exception as e:
+        print("[load_featured]", e); FEATURED = {}
+
+def save_featured():
+    try:
+        json.dump(FEATURED, open(FEATURED_FILE, "w", encoding="utf-8"), ensure_ascii=False)
+    except Exception as e:
+        print("[save_featured]", e)
+
+# ---- Qalmaqal əl ilə işarələmə: {id: True/False} ----
+HOT_OVERRIDE = {}
+
+def load_hot():
+    global HOT_OVERRIDE
+    try:
+        if os.path.exists(HOT_FILE):
+            HOT_OVERRIDE = json.load(open(HOT_FILE, encoding="utf-8")) or {}
+    except Exception as e:
+        print("[load_hot]", e); HOT_OVERRIDE = {}
+
+def save_hot():
+    try:
+        json.dump(HOT_OVERRIDE, open(HOT_FILE, "w", encoding="utf-8"), ensure_ascii=False)
+    except Exception as e:
+        print("[save_hot]", e)
 
 # ---- Sorğu (poll) ----
 POLL = {"question": "", "options": [], "active": False}
@@ -1240,8 +1352,32 @@ class H(BaseHTTPRequestHandler):
             with _slock:
                 for it in items:
                     it["views"] = STATS.get(it["id"], {}).get("views", 0)
-            items.sort(key=lambda x: (not x.get("pinned", False), not x.get("manual", False)))
-            return self._send(200, {"updated": UPDATED, "categories": CATEGORIES, "items": items})
+            now_iso = datetime.now(timezone.utc).isoformat()
+            for it in items:
+                if it.get("manual"):
+                    it["top_until"] = it.get("top_until") or top_until_default(it)
+                    it["on_top"] = bool(it.get("pinned")) or it["top_until"] > now_iso
+            hot_cut = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+            for it in items:
+                ov = HOT_OVERRIDE.get(it.get("id"))
+                it["hot"] = bool(ov) if ov is not None else detect_hot(it.get("title"), it.get("summary"), it.get("site"))
+                it["hot_fresh"] = bool(it["hot"] and (it.get("date") or "") > hot_cut)
+                it["watch_hot"] = bool(it["hot_fresh"] and detect_watch(it.get("title"), it.get("summary")))
+            items.sort(key=lambda x: x.get("date") or "", reverse=True)   # əvvəl tarixə görə
+            items.sort(key=lambda x: (not x.get("pinned", False), not x.get("on_top", False),
+                                      not x.get("watch_hot", False), not x.get("hot_fresh", False)))   # təzə qalmaqal xəbərləri yuxarı
+            feat = None
+            fid = (FEATURED or {}).get("id")
+            # Manşet seçimi də TOP_DAYS gündən sonra avtomatik düşür
+            if fid and (FEATURED.get("set") or "") < (datetime.now(timezone.utc) - timedelta(days=TOP_DAYS)).isoformat():
+                fid = None
+            if fid:
+                feat = next((i for i in items if i.get("id") == fid), None)
+                if feat is None and FEATURED.get("item"):
+                    feat = dict(FEATURED["item"]); feat["views"] = STATS.get(fid, {}).get("views", 0)
+                    items.append(feat)   # siyahıdan düşsə belə açıla bilsin
+            return self._send(200, {"updated": UPDATED, "categories": CATEGORIES, "items": items,
+                                    "featured": feat["id"] if feat else ""})
         if u.path == "/api/ad":
             return self._send(200, AD)
         if u.path == "/api/poll":
@@ -1475,6 +1611,7 @@ class H(BaseHTTPRequestHandler):
                 "image": img, "author": (body.get("author") or "Redaksiya").strip(),
                 "link": (body.get("link") or "").strip(), "source": "Redaksiya", "site": "",
                 "date": datetime.now(timezone.utc).isoformat(), "manual": True,
+                "top_until": (datetime.now(timezone.utc) + timedelta(days=TOP_DAYS)).isoformat(),
             })
             save_manual(items)
             return self._send(200, {"ok": True})
@@ -1508,6 +1645,17 @@ class H(BaseHTTPRequestHandler):
             items = [i for i in load_manual() if i["id"] != body.get("id")]
             save_manual(items)
             return self._send(200, {"ok": True})
+        if u.path == "/api/article/boost":
+            # Müddəti bitmiş redaksiya xəbərini yenidən TOP_DAYS gün başlığa qaytar
+            if body.get("password") != ADMIN_PASSWORD:
+                return self._send(401, {"ok": False})
+            items = load_manual()
+            for it in items:
+                if it.get("id") == body.get("id"):
+                    it["top_until"] = (datetime.now(timezone.utc) + timedelta(days=TOP_DAYS)).isoformat()
+                    break
+            save_manual(items)
+            return self._send(200, {"ok": True})
         if u.path == "/api/article/pin":
             if body.get("password") != ADMIN_PASSWORD:
                 return self._send(401, {"ok": False})
@@ -1518,6 +1666,34 @@ class H(BaseHTTPRequestHandler):
                     break
             save_manual(items)
             return self._send(200, {"ok": True})
+        if u.path == "/api/hot/set":
+            if body.get("password") != ADMIN_PASSWORD:
+                return self._send(401, {"ok": False, "error": "Parol yanlışdır"})
+            hid = (body.get("id") or "").strip()
+            if not hid:
+                return self._send(400, {"ok": False})
+            val = body.get("hot")
+            if val is None:
+                HOT_OVERRIDE.pop(hid, None)       # avtomatik rejimə qaytar
+            else:
+                HOT_OVERRIDE[hid] = bool(val)
+            save_hot()
+            return self._send(200, {"ok": True})
+        if u.path == "/api/featured/set":
+            if body.get("password") != ADMIN_PASSWORD:
+                return self._send(401, {"ok": False, "error": "Parol yanlışdır"})
+            fid = (body.get("id") or "").strip()
+            if not fid:
+                FEATURED.clear(); save_featured()
+                return self._send(200, {"ok": True, "featured": ""})
+            with _lock:
+                live = list(LIVE)
+            it = next((i for i in load_manual() + live if i.get("id") == fid), None)
+            if it is None:
+                return self._send(404, {"ok": False, "error": "Xəbər tapılmadı"})
+            FEATURED.clear(); FEATURED.update({"id": fid, "item": dict(it), "set": datetime.now(timezone.utc).isoformat()})
+            save_featured()
+            return self._send(200, {"ok": True, "featured": fid})
         if u.path == "/api/ad/set":
             if body.get("password") != ADMIN_PASSWORD:
                 return self._send(401, {"ok": False})
@@ -1560,6 +1736,8 @@ def main():
     load_contacts()
     load_ad()
     load_poll()
+    load_featured()
+    load_hot()
     load_rankd()
     load_names()
     load_wrl_disk()
@@ -1621,7 +1799,7 @@ main{max-width:1240px;margin:0 auto;padding:24px 20px 60px}
 .hero-s .img{position:absolute;inset:0;background-size:cover;background-position:center}.hero-s .shade{position:absolute;inset:0;background:linear-gradient(to top,rgba(7,11,20,.95),transparent 75%)}
 .hero-s .body{position:absolute;left:0;right:0;bottom:0;padding:14px}.hero-s h3{font-size:15px;line-height:1.3}
 .badge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.4px;padding:3px 10px;border-radius:20px;background:var(--accent);color:#04231a}
-.badge.live{background:var(--accent2);color:#fff}.badge.mine{background:var(--gold);color:#3a2900}
+.badge.live{background:var(--accent2);color:#fff}.badge.mine{background:var(--gold);color:#3a2900}.badge.hot{background:#ff3d71;color:#fff}
 .src{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px;margin-top:6px}.src .src-name{color:var(--accent)}
 .section-h{display:flex;align-items:center;gap:12px;margin:8px 0 16px}.section-h h2{font-size:20px}.section-h::after{content:"";flex:1;height:1px;background:var(--line)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:18px}
@@ -1840,7 +2018,7 @@ footer{border-top:1px solid var(--line);text-align:center;padding:26px;color:var
 @media(max-width:760px){.hero{grid-template-columns:1fr}.hero-main h1{font-size:23px}.logo{font-size:21px}.search{max-width:none}.row2{grid-template-columns:1fr}}
 </style></head><body>
 <header><div class="bar">
-  <div class="logo" onclick="selectCat('Hamısı')"><span class="ball"></span><span class="z">İdman</span><span class="dot">24</span></div>
+  <div class="logo" onclick="goHome()" title="Əsas səhifə"><span class="ball"></span><span class="z">İdman</span><span class="dot">24</span></div>
   <div class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8da2c5" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
     <input id="q" type="text" placeholder="Xəbər axtar..." oninput="onSearch()"></div>
   <button class="admin-link" onclick="openAdmin()">+ Xəbər əlavə et</button>
@@ -1858,6 +2036,7 @@ footer{border-top:1px solid var(--line);text-align:center;padding:26px;color:var
 <div class="modal" id="adminModal" onclick="if(event.target===this)closeAdmin()"><div class="modal-box"><div id="adminInner"></div></div></div>
 <div class="dash" id="dash"><aside class="dashnav" id="dashNav"></aside><main class="dashmain" id="dashMain"></main></div>
 <script>
+let FEATURED_ID="",FEAT_Q="";
 let CURRENT="Hamısı",SEARCH="",ALL=[],CATS=["Hamısı"],UPDATED=null,PW="",AD_DATA=null,POLL_DATA=null,FAV_EDIT=false;
 let FAVS=[];try{FAVS=JSON.parse(localStorage.getItem("idman24_favs")||"[]");}catch(e){FAVS=[];}
 function saveFavs(){try{localStorage.setItem("idman24_favs",JSON.stringify(FAVS));}catch(e){}}
@@ -1866,7 +2045,7 @@ function fmtTime(iso){if(!iso)return"";const d=new Date(iso),diff=(Date.now()-d)
  if(diff<60)return"indicə";if(diff<3600)return Math.floor(diff/60)+" dəq əvvəl";if(diff<86400)return Math.floor(diff/3600)+" saat əvvəl";
  if(diff<604800)return Math.floor(diff/86400)+" gün əvvəl";return d.toLocaleDateString("az-AZ",{day:"numeric",month:"long"});}
 async function load(){
-  try{const d=await (await fetch("/api/news")).json();ALL=d.items||[];CATS=d.categories||CATS;UPDATED=d.updated;}
+  try{const d=await (await fetch("/api/news")).json();ALL=d.items||[];CATS=d.categories||CATS;UPDATED=d.updated;FEATURED_ID=d.featured||"";}
   catch(e){document.getElementById("status").textContent="Server ilə əlaqə yoxdur.";return;}
   try{AD_DATA=await (await fetch("/api/ad")).json();}catch(e){AD_DATA=null;}
   try{POLL_DATA=await (await fetch("/api/poll")).json();}catch(e){POLL_DATA=null;}
@@ -1874,29 +2053,35 @@ async function load(){
   buildTabs();render();buildTicker();
 }
 async function hardRefresh(){document.getElementById("status").textContent="Yenilənir...";await fetch("/api/refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});load();}
-function buildTabs(){const list=[CATS[0],"⭐ Mənim",...CATS.slice(1),"Əlaqə"];document.getElementById("tabs").innerHTML=list.map(c=>`<button class="tab ${c===CURRENT?'active':''}" onclick="selectCat('${c}')">${c}</button>`).join("");}
+function buildTabs(){const list=[CATS[0],"🔥 Qalmaqal","⭐ Mənim",...CATS.slice(1),"Əlaqə"];document.getElementById("tabs").innerHTML=list.map(c=>`<button class="tab ${c===CURRENT?'active':''}" onclick="selectCat('${c}')">${c}</button>`).join("");}
 function current(){let i=[...ALL];
-  if(CURRENT!=="Hamısı")i=i.filter(x=>x.category===CURRENT);
+  if(CURRENT==="🔥 Qalmaqal")i=i.filter(x=>x.hot);
+  else if(CURRENT!=="Hamısı")i=i.filter(x=>x.category===CURRENT);
   if(SEARCH){const q=SEARCH.toLowerCase();i=i.filter(x=>(x.title+" "+x.summary).toLowerCase().includes(q));}return i;}
-function badge(i){return i.manual?`<span class="badge mine">★ REDAKSİYA</span>`:`<span class="badge live">${esc(i.category)}</span>`;}
+function badge(i){const h=i.hot?`<span class="badge hot">🔥 QALMAQAL</span> `:"";return h+(i.manual?`<span class="badge mine">★ REDAKSİYA</span>`:`<span class="badge live">${esc(i.category)}</span>`);}
+function goHome(){closeModal();const d=document.getElementById("dash");if(d)d.classList.remove("open");const am=document.getElementById("adminModal");if(am)am.classList.remove("open");
+  if(location.pathname!=="/"){location.href="/";return;}selectCat("Hamısı");}
 function srcLine(i){return `<span class="src-name">${esc(i.source)}</span> · ${fmtTime(i.date)}`;}
 function buildTicker(){const tk=document.querySelector('.ticker');if(SEARCH||CURRENT!=="Hamısı"){tk.style.display='none';return;}
-  tk.style.display='block';const t=ALL.slice(0,10).map(i=>`<span>${esc(i.title)}</span>`).join("");document.getElementById("ticker").innerHTML="<b>SON DƏQİQƏ</b>"+t+t;}
+  tk.style.display='block';const hot=ALL.filter(i=>i.hot).slice(0,5),ids=new Set(hot.map(i=>i.id));const t=[...hot,...ALL.filter(i=>!ids.has(i.id))].slice(0,10).map(i=>`<span>${i.hot?"🔥 ":""}${esc(i.title)}</span>`).join("");document.getElementById("ticker").innerHTML="<b>SON DƏQİQƏ</b>"+t+t;}
 function render(){if(CURRENT==="Əlaqə"){document.getElementById("hero").innerHTML="";renderContact();return;}
   if(CURRENT==="⭐ Mənim"){document.getElementById("hero").innerHTML="";renderPersonal();return;}
   const items=current(),hero=document.getElementById("hero"),content=document.getElementById("content");
   if(CURRENT==="Cüdo"){renderCudo(items);return;}
   if(!items.length){hero.innerHTML="";content.innerHTML=`<div class="empty">Bu kateqoriyada xəbər tapılmadı.</div>`;return;}
   let rest=items;
-  if(CURRENT==="Hamısı"&&!SEARCH&&items.length>=4){const[a,b,c]=items;
+  if((CURRENT==="Hamısı"||CURRENT==="🔥 Qalmaqal")&&!SEARCH&&items.length>=4){const fx=(FEATURED_ID&&CURRENT==="Hamısı")?find(FEATURED_ID):null;
+    let pool=fx?[fx,...items.filter(x=>x.id!==fx.id)]:items;
+    if(!fx){const ws=pool.filter(x=>x.watch_hot),hs=pool.filter(x=>x.hot_fresh&&!x.watch_hot),rest0=pool.filter(x=>!x.hot_fresh);if(ws.length||hs.length)pool=[...ws,...hs,...rest0];}
+    const[a,b,c]=pool;
     hero.innerHTML=`<div class="hero"><div class="hero-main" onclick='openModal("${a.id}")'>
       <div class="img" ${a.image?`style="background-image:url('${esc(a.image)}')"`:'style="background:linear-gradient(135deg,#16223c,#0f1830)"'}></div><div class="shade"></div>
       <div class="body">${badge(a)}<h1>${esc(a.title)}</h1><div class="src">${srcLine(a)}</div></div></div>
       <div class="hero-side">${[b,c].map(x=>`<div class="hero-s" onclick='openModal("${x.id}")'>
         <div class="img" ${x.image?`style="background-image:url('${esc(x.image)}')"`:'style="background:linear-gradient(135deg,#16223c,#0f1830)"'}></div><div class="shade"></div>
         <div class="body">${badge(x)}<h3>${esc(x.title)}</h3><div class="src">${srcLine(x)}</div></div></div>`).join("")}</div></div>`;
-    rest=items.slice(3);}else hero.innerHTML="";
-  const secTitle=CURRENT==="Hamısı"?"Son Xəbərlər":CURRENT;
+    rest=pool.slice(3);}else hero.innerHTML="";
+  const secTitle=CURRENT==="Hamısı"?"Son Xəbərlər":(CURRENT==="🔥 Qalmaqal"?"Qalmaqal və mənfi xəbərlər":CURRENT);
   let prefix="";
   if(CURRENT==="Hamısı"&&!SEARCH){
     if(AD_DATA&&AD_DATA.active&&AD_DATA.image){prefix+=`<a class="adbanner" href="${esc(AD_DATA.link||'#')}" target="_blank" rel="noopener"><img src="${esc(AD_DATA.image)}" alt="reklam"><span class="adtag">Reklam</span></a>`;}
@@ -2272,7 +2457,7 @@ async function dashOpen(){document.getElementById("adminModal").classList.remove
 function dashClose(){document.getElementById("dash").classList.remove("open");}
 async function dashLoad(){try{DASH=await (await fetch("/api/dashboard",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW})})).json();}catch(e){DASH={ok:false};}}
 function dashNav(s){DSEC=s;dashRender();}
-function dashRender(){const nav=[["overview","📊 İcmal"],["articles","📰 Xəbərlərim"],["poll","🗳️ Sorğu"],["stats","📈 Statistika"],["comments","💬 Şərhlər"],["contacts","📩 Mesajlar"],["ad","📢 Reklam"],["sources","🌐 Mənbələr"]];
+function dashRender(){const nav=[["overview","📊 İcmal"],["featured","🏠 Manşet"],["articles","📰 Xəbərlərim"],["poll","🗳️ Sorğu"],["stats","📈 Statistika"],["comments","💬 Şərhlər"],["contacts","📩 Mesajlar"],["ad","📢 Reklam"],["sources","🌐 Mənbələr"]];
   document.getElementById("dashNav").innerHTML=`<div class="dlogo"><span>İdman</span>24 · Admin</div>`+
     nav.map(n=>`<button class="${DSEC===n[0]?'on':''}" onclick="dashNav('${n[0]}')">${n[1]}</button>`).join("")+
     `<button onclick="dashClose()" style="margin-top:18px;color:var(--accent2)">← Sayta qayıt</button>`+
@@ -2286,7 +2471,36 @@ function dashRender(){const nav=[["overview","📊 İcmal"],["articles","📰 X�
   else if(DSEC==="ad")m.innerHTML=dashAd();
   else if(DSEC==="poll")m.innerHTML=dashPoll();
   else if(DSEC==="sources")m.innerHTML=dashSources();
+  else if(DSEC==="featured"){m.innerHTML=dashFeatured();renderFeatList();}
   m.scrollTop=0;}
+/* ----- Manşet seçimi ----- */
+function featThumb(x){return x.image?`<div style="width:86px;height:58px;flex:none;border-radius:8px;background:#16223c url('${esc(x.image)}') center/cover"></div>`:`<div style="width:86px;height:58px;flex:none;border-radius:8px;background:linear-gradient(135deg,#16223c,#0f1830)"></div>`;}
+function dashFeatured(){const cur=FEATURED_ID?find(FEATURED_ID):null;
+  const curBox=cur?`<div class="panel" style="display:flex;gap:14px;align-items:center;border-color:var(--gold)">${featThumb(cur)}
+      <div style="flex:1;min-width:0"><div style="color:var(--gold);font-size:12px;font-weight:700;margin-bottom:4px">★ HAZIRDA MANŞETDƏ</div>
+      <div style="font-weight:700">${esc(cur.title)}</div><div style="color:var(--muted);font-size:12px;margin-top:4px">${esc(cur.source||'')} · ${fmtTime(cur.date)}</div></div>
+      <button onclick="setFeatured('')" style="background:var(--card);border:1px solid var(--accent2);color:var(--accent2);padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:700">✕ Manşetdən çıxar</button></div>`
+    :`<div class="panel" style="color:var(--muted)">Manşet seçilməyib — əsas səhifədə avtomatik ən son xəbər göstərilir.</div>`;
+  return `<h2>Manşet</h2><div class="sub">Əsas səhifənin böyük (əsas) pəncərəsində göstəriləcək xəbəri seçin · 🔥 düyməsi ilə istənilən xəbəri Qalmaqal kimi işarələyin (yuxarıya çıxır)</div>
+   <div id="featMsg" style="display:none;margin-bottom:10px;padding:10px 14px;border-radius:8px"></div>
+   ${curBox}
+   <input class="f" id="featQ" placeholder="🔎 Xəbər axtar..." value="${esc(FEAT_Q)}" oninput="FEAT_Q=this.value;renderFeatList()" style="margin:16px 0 10px">
+   <div id="featList"></div>`;}
+function renderFeatList(){const box=document.getElementById("featList");if(!box)return;const q=FEAT_Q.trim().toLowerCase();
+  let list=ALL.slice();if(q)list=list.filter(x=>((x.title||"")+" "+(x.source||"")).toLowerCase().includes(q));
+  list.sort((x,y)=>(y.date||"").localeCompare(x.date||""));list=list.slice(0,80);
+  box.innerHTML=list.length?list.map(x=>{const on=x.id===FEATURED_ID;return `<div style="display:flex;gap:12px;align-items:center;padding:10px;border:1px solid ${on?'var(--gold)':'var(--line)'};border-radius:10px;margin-bottom:8px;background:var(--card)">
+      ${featThumb(x)}<div style="flex:1;min-width:0"><div style="font-weight:600;line-height:1.3">${x.manual?'<span style="color:var(--gold)">★ </span>':''}${esc(x.title)}</div>
+      <div style="color:var(--muted);font-size:12px;margin-top:4px">${esc(x.source||'')} · ${esc(x.category||'')} · ${fmtTime(x.date)}</div></div>
+      <button onclick="toggleHot('${x.id}',${x.hot?'false':'true'})" title="${x.hot?'Qalmaqal işarəsini götür':'Qalmaqal kimi işarələ'}" style="background:${x.hot?'#ff3d71':'var(--card)'};border:1px solid ${x.hot?'#ff3d71':'var(--line)'};color:${x.hot?'#fff':'var(--muted)'};padding:8px 10px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px;white-space:nowrap">🔥</button>
+      ${on?`<span style="color:var(--gold);font-weight:700;font-size:12px;white-space:nowrap">✓ Manşetdə</span>`
+          :`<button onclick="setFeatured('${x.id}')" style="background:var(--accent);border:0;color:#04121f;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px;white-space:nowrap">🏠 Manşetə qoy</button>`}</div>`;}).join("")
+    :`<div style="color:var(--muted)">Xəbər tapılmadı.</div>`;}
+async function toggleHot(id,hot){await fetch("/api/hot/set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id,hot})});await load();if(DSEC==="featured")renderFeatList();else renderMyList();}
+function featMsg(t,ok){const m=document.getElementById("featMsg");if(!m)return;m.style.display="block";m.textContent=t;m.style.background=ok?"rgba(0,230,168,.15)":"rgba(255,61,113,.15)";m.style.color=ok?"var(--accent)":"var(--accent2)";setTimeout(()=>{m.style.display="none";},4000);}
+async function setFeatured(id){let r={};try{r=await (await fetch("/api/featured/set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id})})).json();}catch(e){}
+  if(r.ok){FEATURED_ID=r.featured||"";await load();DSEC="featured";dashRender();featMsg(id?"✓ Manşetə qoyuldu — əsas səhifədə göstərilir":"Manşet sıfırlandı",true);}
+  else featMsg(r.error||"Xəta baş verdi",false);}
 function dashPoll(){const p=POLL_DATA||{};const opts=(p.options||[]).map(o=>o.text).join("\n");
   const total=(p.options||[]).reduce((s,o)=>s+(o.votes||0),0);
   const results=(p.options||[]).length?`<div class="panel" style="max-width:620px;margin-top:14px"><h3 style="margin:0 0 10px">Cari nəticələr (${total} səs)</h3>`+
@@ -2398,11 +2612,17 @@ async function saveArticle(){const t=document.getElementById("aTitle").value.tri
   else amsg(r.error||"Xəta.",false);}
 function renderMyList(){const mine=ALL.filter(i=>i.manual);
   document.getElementById("myList").innerHTML=mine.length?mine.map(i=>`<div class="li"><div><b>${esc(i.title)}</b><br>
-    <small style="color:var(--muted)">${esc(i.category)} · ${fmtTime(i.date)}</small></div>
+    <small style="color:var(--muted)">${esc(i.category)} · ${fmtTime(i.date)} · ${topStatus(i)}</small></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button onclick="toggleHot('${i.id}',${i.hot?'false':'true'})" style="background:${i.hot?'#ff3d71':'var(--card)'};border:1px solid ${i.hot?'#ff3d71':'var(--line)'};color:${i.hot?'#fff':'var(--muted)'};padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">🔥 ${i.hot?'Qalmaqal':'Qalmaqal et'}</button>
+      ${(!i.pinned&&!i.on_top)?`<button onclick="boostArticle('${i.id}')" style="background:var(--accent);border:0;color:#04121f;padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">⬆️ 7 gün başlığa qaytar</button>`:''}
       <button onclick="pinArticle('${i.id}')" style="background:var(--card);border:1px solid ${i.pinned?'var(--gold)':'var(--line)'};color:${i.pinned?'var(--gold)':'var(--muted)'};padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">📌 ${i.pinned?'Sabitlənib':'Sabitlə'}</button>
       <button onclick="editArticle('${i.id}')" style="background:var(--card);border:1px solid var(--line);color:var(--txt);padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">Düzəliş</button>
       <button class="del" onclick="delArticle('${i.id}')">Sil</button></div></div>`).join(""):`<p style="color:var(--muted);font-size:13px;margin-top:8px">Hələ xəbər yoxdur.</p>`;}
+function topStatus(i){if(i.pinned)return `<span style="color:var(--gold)">📌 həmişə yuxarıda</span>`;
+  if(i.on_top){const left=i.top_until?Math.max(1,Math.ceil((new Date(i.top_until)-Date.now())/86400000)):"";return `<span style="color:var(--accent)">yuxarıda${left?` · ${left} gün qalıb`:''}</span>`;}
+  return `<span style="color:var(--accent2)">müddəti bitib — adi sırada</span>`;}
+async function boostArticle(id){await fetch("/api/article/boost",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id})});await load();renderMyList();}
 async function pinArticle(id){await fetch("/api/article/pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id})});await load();renderMyList();}
 async function delArticle(id){if(!confirm("Silinsin?"))return;
   await fetch("/api/article/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id})});await load();renderMyList();}
