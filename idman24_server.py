@@ -621,6 +621,17 @@ DOSSIER = [
          "https://sonxeber.az/381501/cudo-federasiyasinin-rehberliyi-olke-bascisinin-gosterisine-mehel-qoymadi-idmancidan-sok-iddia",
          "Sonxeber", "sonxeber.az", "2025-11-29T08:00:00+00:00", "Cüdo",
          "https://sonxeber.az/uploads/588011ecd84f9260997fec980e054756.jpeg"),
+    _dos(16, "Cüdo federasiyası qalmaqalla bağlı açıqlama yaydı",
+         "https://allsport.az/cudo-federasiyasi-qalmaqalla-bagli-aciqlama-yaydi/",
+         "Allsport", "allsport.az", "2025-09-03T12:31:42+00:00", "Cüdo",
+         "https://allsport.az/wp-content/uploads/2025/09/cudo-federasiyasi.png"),
+    _dos(17, "Bu çəkidə əvəzsizəm, Federasiya məni uzaqlaşdırdı",
+         "https://axar.az/news/idman/1037270.html", "Axar.az", "axar.az", "2025-11-27T09:33:00+00:00", "Cüdo",
+         "https://axar.az/media/2025/08/29/tuncay-shamil.jpg"),
+    _dos(18, "Sadıq Sadıqov cüdo federasiyasında postundan getdi",
+         "https://allsport.az/sadiq-sadiqov-da-cudo-federasiyasindaki-postunu-itirdi/",
+         "Allsport", "allsport.az", "2021-11-01T15:26:00+00:00", "Cüdo",
+         "https://allsport.az/wp-content/uploads/2020/06/1551290860_725a0929-e1592810676463.jpg"),
 ]
 
 # ---- Sorğu (poll) ----
