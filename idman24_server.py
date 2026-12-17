@@ -102,7 +102,7 @@ SCRAPERS = [
 HOT_WORDS = ["qalmaqal","skandal","şok","rüsvay","biabır","rəzil","fiasko","ifşa","iddia","ittiham","korrupsiya",
     "rüşvət","saxta","saxtakar","dopinq","diskvalifikasiya","cərimə","cəza","qadağa","sanksiya","istefa","qovul",
     "işdən çıxar","uzaqlaşdır","həbs","saxlanıl","cinayət","dalaş","dava salıb","dava düşüb","kütləvi dava","mübahisə","münaqişə",
-    "etiraz","şikayət","tənqid","böhran","borc","maaş","məbləğ","vəsait","xərc","itirdi","itirərək","məğlub oldu","məğlub edildi","məğlubiyyət",
+    "etiraz","şikayət","tənqid","böhran","borc","maaş","yerini itir","vəzifəsini itir","postunu itir","məğlub oldu","məğlub edildi","məğlubiyyət",
     "uduzdu","uğursuz","nakam","heç nə qazan","medalsız","mübarizəni dayandır","yarışı tərk","növbəti mərhələyə vəsiqə qazana bilmə","çempionatdan kənar","hakim səhvi","hakim qalmaqalı",
     "araşdırma","prokuror","məhkəmə","sui-istifadə","mənimsə","talan","oğurl","zədə",
     "xəsarət","ölüm","həyatını itir","faciə","qəza","təxribat","təhqir","söyüş","döyüb","vurub","kəsildi",
@@ -1197,7 +1197,7 @@ SLUG_CATS = {v: k for k, v in CAT_SLUGS.items()}
 CAT_SEO = {
     "": ("İdman24 - Azərbaycan idman xəbərləri, qalmaqallar, araşdırmalar",
          "Azərbaycan idmanından son xəbərlər: futbol, cüdo, gimnastika, güləş. Federasiyalar və nazirlik haqqında qalmaqallar, tənqidi yazılar və araşdırmalar bir yerdə."),
-    "🔥 Qalmaqal": ("İdman qalmaqalları - Azərbaycan idmanında mənfi xəbərlər | İdman24",
+    "🔥 Qalmaqal": ("İdman qalmaqalları - Azərbaycan idmanında qalmaqallar | İdman24",
                    "Azərbaycan idmanında qalmaqallar: federasiyalar, Gənclər və İdman Nazirliyi, məşqçi və idmançılarla bağlı iddialar, istefalar, cəzalar."),
     "Cüdo": ("Cüdo xəbərləri - Azərbaycan Cüdo Federasiyası, nəticələr, qalmaqallar | İdman24",
              "Azərbaycan cüdosu: yarış nəticələri, dünya reytinqi, Cüdo Federasiyası ilə bağlı xəbərlər, iddialar və tənqidi yazılar."),
@@ -2320,7 +2320,7 @@ function render(){if(CURRENT==="Əlaqə"){document.getElementById("hero").innerH
         <div class="img" ${x.image?`style="background-image:url('${esc(x.image)}')"`:'style="background:linear-gradient(135deg,#16223c,#0f1830)"'}></div><div class="shade"></div>
         <div class="body">${badge(x)}<h3>${esc(x.title)}</h3><div class="src">${srcLine(x)}</div></div></div>`).join("")}</div></div>`;
     rest=pool.slice(3);}else hero.innerHTML="";
-  const secTitle=CURRENT==="Hamısı"?"Son Xəbərlər":(CURRENT==="🔥 Qalmaqal"?"Qalmaqal və mənfi xəbərlər":(CURRENT==="📁 Dosye"?"Dosye — gimnastika, cüdo, nazirlik":CURRENT));
+  const secTitle=CURRENT==="Hamısı"?"Son Xəbərlər":(CURRENT==="🔥 Qalmaqal"?"Qalmaqal":(CURRENT==="📁 Dosye"?"Dosye — gimnastika, cüdo, nazirlik":CURRENT));
   let prefix="";
   if(CURRENT==="Hamısı"&&!SEARCH){
     const sp=SPOT.map(find).filter(Boolean);
