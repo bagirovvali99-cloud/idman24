@@ -1607,6 +1607,15 @@ def og_desc(h):
 _STOP_RE = re.compile(r'(Oxşar xəbər|köşə yaz|Paylaş\s*:|Oxşar xəbərlər)', re.I)
 _SKIP_P = re.compile(r"(?i)^(reklam|abunə|paylaş|copyright|©|mobil tətbiq|tətbiqimiz|yüklə|app store|google play|bütün xəbər|son xəbər|bizi izlə|apa group|müəllif hüquq)")
 
+# Məqaləyə aid olmayan sətirlər (istənilən yerində)
+_JUNK_P = re.compile(r"(?i)(whatsapp|telegram|instagram|facebook|youtube|tiktok)[^.]{0,40}(kanal|səhifə|izlə|abunə)|kanalımız|bizi izləyin|abunə ol|"
+                     r"sosial şəbəkələrdə paylaş|kopyalandı|saytdakı materiallar|istinad (edilməsi )?(vacib|mütləq)|hiperlink|müəllif hüquq|"
+                     r"bütün hüquqlar|xəbər lenti|haqqımızda|bizimlə əlaqə|google alqoritm|seçilmişlərə əlavə|şikayətiniz varsa|"
+                     r"mətndə səhv|orfoqrafik səhv|ctrl\s*\+\s*enter|baxış sayı|oxunma sayı|etiket(lər)?\s*:|açar sözlər")
+def _HEAVY_JUNK(t):
+    # bir abzasda 3+ saat (17:30 ...) və ya valyuta məzənnəsi — bu, xəbər lenti/menyu blokudur
+    return len(re.findall(r"(?<!\d)\d{1,2}:\d{2}(?!\d)", t)) >= 3 or bool(re.search(r"(USD|EUR|RUB|TRY)\s*[-–:]\s*\d", t))
+
 def body_from_p(h):
     cut = _STOP_RE.search(h)
     block = h[:cut.start()] if cut else h
@@ -1616,8 +1625,14 @@ def body_from_p(h):
     cleaned = []
     for p in re.findall(r"(?is)<p[^>]*>(.*?)</p>", block):
         t = strip_html(p)
-        if len(t) > 30 and not _SKIP_P.match(t):
-            cleaned.append(t)
+        if len(t) <= 30 or _SKIP_P.match(t):
+            continue
+        if _HEAVY_JUNK(t):
+            if cleaned: break          # məqalə bitdi — sayt menyusu/xəbər lenti başladı
+            continue
+        if _JUNK_P.search(t):
+            continue                   # abunə/paylaş/müəllif hüququ kimi kənar sətir
+        cleaned.append(t)
     return "\n\n".join(cleaned[:25])[:6000]
 
 def extract_body(h):
