@@ -2557,12 +2557,10 @@ function editFavs(){FAV_EDIT=true;render();}
 let JUDO={comps:null,cats:[],cid:"",wid:"",t:null,view:"bracket",items:[]};
 let JCAL={age:"all"};
 function judoPanelHtml(){return `<div class="judopanel">
-   <div class="jph"><div><h2>🥋 Canlı nəticələr</h2> <span class="jphs">IJF JudoBase</span></div>
-     <div class="vtoggle"><button id="vBr" class="${JUDO.view!=='list'?'von':''}" onclick="judoSetView('bracket')">Cədvəl</button><button id="vLi" class="${JUDO.view==='list'?'von':''}" onclick="judoSetView('list')">Siyahı</button></div></div>
-   <p style="color:var(--muted);margin:8px 0 12px;font-size:13.5px">Yarışı və çəki dərəcəsini seçin — finala qədər püşkatma (draw) görünür, canlı görüşlər hər 10 dəqiqədən bir yenilənir.</p>
+   <div class="jph"><div><h2>🥋 Püşkatma və nəticələr</h2> <span class="jphs">IJF.org</span></div></div>
+   <p style="color:var(--muted);margin:8px 0 12px;font-size:13.5px">Yarışı seçin — IJF-nin rəsmi püşkatma (draw) səhifəsi açılır; çəki dərəcəsini orada seçin, nəticələr yarış gedə-gedə yenilənir.</p>
    <div class="judosel">
      <select id="judoComp" onchange="judoPickComp()"><option>Yüklənir...</option></select>
-     <select id="judoWeight" onchange="judoPickWeight()"><option>—</option></select>
    </div>
    <div id="judoResults" style="margin-top:16px"><div class="loader" style="padding:24px"><div class="spin"></div></div></div></div>`;}
 function judoCalHtml(){return `<div class="judopanel calpanel">
@@ -2634,7 +2632,10 @@ function judoIdle(){if(JUDO.t){clearTimeout(JUDO.t);JUDO.t=null;}JUDO.cid="";JUD
   const sel=document.getElementById("judoComp");if(sel)sel.value="";
   const w=document.getElementById("judoWeight");if(w)w.innerHTML='<option>—</option>';
   const r=document.getElementById("judoResults");if(r)r.innerHTML='<p style="color:var(--muted);margin:6px 0 2px">Nəticələri görmək üçün yuxarıdan yarış seçin.</p>';}
-async function judoPickComp(){const v=document.getElementById("judoComp").value;if(!v){judoIdle();return;}JUDO.cid=v;await judoLoadCats();}
+async function judoPickComp(){const v=document.getElementById("judoComp").value;if(!v){judoIdle();return;}if(JUDO.t){clearTimeout(JUDO.t);JUDO.t=null;}JUDO.cid=v;
+  const u="https://www.ijf.org/competition/"+encodeURIComponent(v)+"/draw";
+  document.getElementById("judoResults").innerHTML=`<div style="text-align:right;margin-bottom:8px"><a href="${u}" target="_blank" rel="noopener" style="color:var(--accent);font-weight:700;font-size:13px">IJF.org-da aç ↗</a></div>
+    <iframe src="${u}" title="IJF draw" loading="lazy" style="width:100%;height:78vh;min-height:560px;border:1px solid var(--line);border-radius:12px;background:#0b0f18"></iframe>`;}
 async function judoLoadCats(){const w=document.getElementById("judoWeight");if(!w)return false;w.innerHTML='<option>...</option>';
   try{JUDO.cats=((await (await fetch("/api/judo/categories?comp="+encodeURIComponent(JUDO.cid))).json()).items)||[];}catch(e){JUDO.cats=[];}
   if(!JUDO.cats.length){w.innerHTML='<option>—</option>';document.getElementById("judoResults").innerHTML='<p style="color:var(--muted)">Bu yarış üçün çəki məlumatı yoxdur.</p>';return false;}
