@@ -2014,7 +2014,7 @@ class H(BaseHTTPRequestHandler):
                 "top_until": (datetime.now(timezone.utc) + timedelta(days=TOP_DAYS)).isoformat(),
             })
             save_manual(items)
-            return self._send(200, {"ok": True})
+            return self._send(200, {"ok": True, "id": items[0]["id"]})
         if u.path == "/api/article/edit":
             if body.get("password") != ADMIN_PASSWORD:
                 return self._send(401, {"ok": False, "error": "Parol yanlışdır"})
@@ -2823,6 +2823,7 @@ function adminForm(){EDIT_ID=null;const opts=CATS.filter(c=>c!=="Hamısı").map(
   <label>Qısa təsvir</label><textarea class="f" id="aSummary" style="min-height:60px"></textarea>
   <label>Tam mətn</label><textarea class="f" id="aBody"></textarea>
   <label>Mənbə linki (istəyə bağlı)</label><input class="f" id="aLink" placeholder="https://...">
+     <label style="display:flex;align-items:center;gap:8px;margin-top:14px;color:var(--txt);cursor:pointer"><input type="checkbox" class="aFeat" style="width:auto"> 🏠 Əsas səhifənin manşetinə qoy (böyük pəncərə, 7 gün)</label>
   <button class="btn" id="aSubmit" onclick="saveArticle()">Xəbəri yayımla</button>
   <h3 style="margin:26px 0 4px;font-size:16px">Əlavə etdiyim xəbərlər</h3><div class="mylist" id="myList"></div>
   <h3 style="margin:26px 0 6px;font-size:16px">📊 Statistika <span style="color:var(--muted);font-size:12px;font-weight:400">(yalnız siz görürsünüz)</span></h3>
@@ -2909,6 +2910,7 @@ function renderFeatList(){const box=document.getElementById("featList");if(!box)
     :`<div style="color:var(--muted)">Xəbər tapılmadı.</div>`;}
 async function toggleHot(id,hot){await fetch("/api/hot/set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id,hot})});await load();if(DSEC==="featured")renderFeatList();else renderMyList();}
 function featMsg(t,ok){const m=document.getElementById("featMsg");if(!m)return;m.style.display="block";m.textContent=t;m.style.background=ok?"rgba(0,230,168,.15)":"rgba(255,61,113,.15)";m.style.color=ok?"var(--accent)":"var(--accent2)";setTimeout(()=>{m.style.display="none";},4000);}
+async function featFromList(id){const nid=(id===FEATURED_ID)?"":id;try{await fetch("/api/featured/set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id:nid})});}catch(e){}await load();renderMyList();}
 async function setFeatured(id){let r={};try{r=await (await fetch("/api/featured/set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id})})).json();}catch(e){}
   if(r.ok){FEATURED_ID=r.featured||"";await load();DSEC="featured";dashRender();featMsg(id?"✓ Manşetə qoyuldu — əsas səhifədə göstərilir":"Manşet sıfırlandı",true);}
   else featMsg(r.error||"Xəta baş verdi",false);}
@@ -2971,6 +2973,7 @@ function dashArticles(){const opts=CATS.filter(c=>c!=="Hamısı").map(c=>`<optio
      <label>Qısa təsvir</label><textarea class="f" id="aSummary" style="min-height:60px"></textarea>
      <label>Tam mətn</label><textarea class="f" id="aBody"></textarea>
      <label>Mənbə linki (istəyə bağlı)</label><input class="f" id="aLink" placeholder="https://...">
+     <label style="display:flex;align-items:center;gap:8px;margin-top:14px;color:var(--txt);cursor:pointer"><input type="checkbox" class="aFeat" style="width:auto"> 🏠 Əsas səhifənin manşetinə qoy (böyük pəncərə, 7 gün)</label>
      <button class="btn" id="aSubmit" onclick="saveArticle()">Xəbəri yayımla</button></div>
    <div class="panel"><h3>Əlavə etdiyim xəbərlər</h3><div class="mylist" id="myList"></div></div>`;}
 function dashStats(){const d=DASH||{},items=d.top||[];
@@ -3017,7 +3020,10 @@ async function saveArticle(){const t=document.getElementById("aTitle").value.tri
     body:document.getElementById("aBody").value.trim(),link:document.getElementById("aLink").value.trim()};
   const ep=EDIT_ID?"/api/article/edit":"/api/article/add";
   const r=await (await fetch(ep,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})).json();
-  if(r.ok){amsg(EDIT_ID?"✓ Dəyişiklik yadda saxlanıldı!":"✓ Xəbər yayımlandı!",true);
+  if(r.ok){const fid=EDIT_ID||r.id,wantFeat=[...document.querySelectorAll(".aFeat")].some(c=>c.checked);
+    if(wantFeat&&fid){try{await fetch("/api/featured/set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:PW,id:fid})});}catch(e){}}
+    document.querySelectorAll(".aFeat").forEach(c=>c.checked=false);
+    amsg((EDIT_ID?"✓ Dəyişiklik yadda saxlanıldı!":"✓ Xəbər yayımlandı!")+(wantFeat?" Manşetə qoyuldu.":""),true);
     EDIT_ID=null;const sb=document.getElementById("aSubmit");if(sb)sb.textContent="Xəbəri yayımla";
     ["aTitle","aImage","aSummary","aBody","aLink"].forEach(i=>document.getElementById(i).value="");await load();renderMyList();}
   else amsg(r.error||"Xəta.",false);}
@@ -3026,6 +3032,7 @@ function renderMyList(){const mine=ALL.filter(i=>i.manual);
     <small style="color:var(--muted)">${esc(i.category)} · ${fmtTime(i.date)} · ${topStatus(i)}</small></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button onclick="toggleHot('${i.id}',${i.hot?'false':'true'})" style="background:${i.hot?'#ff3d71':'var(--card)'};border:1px solid ${i.hot?'#ff3d71':'var(--line)'};color:${i.hot?'#fff':'var(--muted)'};padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">🔥 ${i.hot?'Qalmaqal':'Qalmaqal et'}</button>
+      <button onclick="featFromList('${i.id}')" style="background:${i.id===FEATURED_ID?'var(--gold)':'var(--card)'};border:1px solid ${i.id===FEATURED_ID?'var(--gold)':'var(--line)'};color:${i.id===FEATURED_ID?'#3a2900':'var(--muted)'};padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">🏠 ${i.id===FEATURED_ID?'Manşetdədir':'Manşetə qoy'}</button>
       ${(!i.pinned&&!i.on_top)?`<button onclick="boostArticle('${i.id}')" style="background:var(--accent);border:0;color:#04121f;padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">⬆️ 7 gün başlığa qaytar</button>`:''}
       <button onclick="pinArticle('${i.id}')" style="background:var(--card);border:1px solid ${i.pinned?'var(--gold)':'var(--line)'};color:${i.pinned?'var(--gold)':'var(--muted)'};padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">📌 ${i.pinned?'Sabitlənib':'Sabitlə'}</button>
       <button onclick="editArticle('${i.id}')" style="background:var(--card);border:1px solid var(--line);color:var(--txt);padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:700;font-size:12px">Düzəliş</button>
