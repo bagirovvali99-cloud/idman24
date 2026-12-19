@@ -2329,7 +2329,7 @@ main{max-width:1240px;margin:0 auto;padding:24px 20px 60px}
 .acsub{color:var(--muted);font-size:12px;margin-top:2px}
 .cudolow{display:grid;grid-template-columns:1fr 300px;gap:18px;align-items:start;margin-top:4px}
 .cudonews{min-width:0}
-#judoResults{max-height:430px;overflow:auto;padding-right:4px}
+#judoResults{max-height:none;overflow:visible}
 #judoCal{max-height:360px;overflow-y:auto;padding-right:4px}
 #judoResults::-webkit-scrollbar,#judoCal::-webkit-scrollbar{width:7px;height:7px}
 #judoResults::-webkit-scrollbar-thumb,#judoCal::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px}
