@@ -2223,7 +2223,8 @@ header{position:sticky;top:0;z-index:50;background:rgba(10,14,23,.92);backdrop-f
 .ticker b{background:#fff;color:var(--accent2);padding:2px 9px;border-radius:4px;margin:0 14px;font-size:11px;letter-spacing:.5px}
 .ticker span{margin-right:42px;opacity:.95}@keyframes slide{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 nav{position:sticky;top:64px;z-index:40;background:var(--bg2);border-bottom:1px solid var(--line)}
-.tabs{max-width:1240px;margin:0 auto;display:flex;gap:6px;padding:10px 20px;overflow-x:auto}
+.tabs{max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;gap:6px;padding:10px 20px}.tabs .tab{padding:7px 13px;font-size:13.5px}
+@media(max-width:760px){.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs::after{content:'';flex:0 0 14px}}
 .tab{padding:8px 16px;border-radius:30px;background:transparent;border:1px solid var(--line);color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;transition:.2s}
 .tab:hover{color:var(--txt);border-color:#3a4d72}.tab.active{background:var(--accent);color:#04231a;border-color:var(--accent)}
 main{max-width:1240px;margin:0 auto;padding:24px 20px 60px}
