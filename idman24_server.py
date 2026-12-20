@@ -1405,6 +1405,37 @@ def render_index(cat=""):
     return (PAGE.replace("__BUILD__", BUILD).replace("__HEAD__", head).replace("__SSR__", ssr)
                 .replace("__SLUGS__", json.dumps(CAT_SLUGS, ensure_ascii=False)))
 
+# ---- IndexNow: Bing və Yandex-ə yeni səhifələri dərhal bildirir ----
+INDEXNOW_KEY = "e476ca2dae64e8932c3315b617aee764"     # açıq açardır (saytda fayl kimi yerləşir), gizli deyil
+_inow_sent = set()
+
+def indexnow_submit(urls):
+    urls = [x for x in urls if x not in _inow_sent][:500]
+    if not urls or not IS_HOSTED:
+        return
+    try:
+        data = json.dumps({"host": "idman24.com", "key": INDEXNOW_KEY,
+                           "keyLocation": SITE + "/" + INDEXNOW_KEY + ".txt", "urlList": urls}).encode("utf-8")
+        req = urllib.request.Request("https://api.indexnow.org/indexnow", data=data,
+                                     headers={"Content-Type": "application/json; charset=utf-8"})
+        with urllib.request.urlopen(req, timeout=15, context=_SSL) as r:
+            print("[indexnow]", r.status, len(urls))
+        _inow_sent.update(urls)
+    except Exception as e:
+        print("[indexnow]", str(e)[:100])
+
+def indexnow_loop():
+    time.sleep(90)
+    while True:
+        try:
+            own = [SITE + "/xeber/" + i["id"] for i in load_manual()]
+            dos = [SITE + "/xeber/" + i["id"] for i in all_dossier()]
+            fresh = [SITE + "/xeber/" + i["id"] for i in public_live()[:60]]
+            indexnow_submit([SITE + "/"] + [SITE + "/" + sl for sl in CAT_SLUGS.values()] + own + dos + fresh)
+        except Exception as e:
+            print("[indexnow loop]", e)
+        time.sleep(3 * 3600)
+
 # ---- SEO: hər məqalə üçün ayrıca səhifə + sitemap ----
 def find_article(aid):
     for it in load_manual():
@@ -1775,6 +1806,8 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/":
             return self._send(200, render_index(""), "text/html; charset=utf-8")
+        if u.path == "/" + INDEXNOW_KEY + ".txt":
+            return self._send(200, INDEXNOW_KEY, "text/plain; charset=utf-8")
         if u.path.strip("/") in SLUG_CATS:
             return self._send(200, render_index(SLUG_CATS[u.path.strip("/")]), "text/html; charset=utf-8")
         if u.path == "/api/news":
@@ -2018,6 +2051,7 @@ class H(BaseHTTPRequestHandler):
                 "top_until": (datetime.now(timezone.utc) + timedelta(days=TOP_DAYS)).isoformat(),
             })
             save_manual(items)
+            threading.Thread(target=indexnow_submit, args=([SITE + "/xeber/" + items[0]["id"], SITE + "/"],), daemon=True).start()
             return self._send(200, {"ok": True, "id": items[0]["id"]})
         if u.path == "/api/article/edit":
             if body.get("password") != ADMIN_PASSWORD:
@@ -2149,6 +2183,7 @@ def main():
     if LIVE: print(f"  {len(LIVE)} xəbər keşdən dərhal yükləndi.")
     threading.Thread(target=refresher, daemon=True).start()
     threading.Thread(target=telegram_loop, daemon=True).start()
+    threading.Thread(target=indexnow_loop, daemon=True).start()
     host = "0.0.0.0" if IS_HOSTED else "127.0.0.1"
     if IS_HOSTED:
         print(f"  Server hostinqdə işləyir, port {PORT}")
