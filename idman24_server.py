@@ -105,7 +105,7 @@ HOT_WORDS = ["qalmaqal","skandal","şok","rüsvay","biabır","rəzil","fiasko","
     "etiraz","şikayət","tənqid","böhran","borc","maaş","yerini itir","vəzifəsini itir","postunu itir","məğlub oldu","məğlub edildi","məğlubiyyət",
     "uduzdu","uğursuz","nakam","heç nə qazan","medalsız","mübarizəni dayandır","yarışı tərk","növbəti mərhələyə vəsiqə qazana bilmə","çempionatdan kənar","hakim səhvi","hakim qalmaqalı",
     "araşdırma","prokuror","məhkəmə","sui-istifadə","mənimsə","talan","oğurl","zədə",
-    "xəsarət","ölüm","həyatını itir","faciə","qəza","təxribat","təhqir","söyüş","döyüb","vurub","kəsildi",
+    "xəsarət","ölüm","həyatını itir","faciə","qəza","təxribat","təhqir","söyüş","döyüb","bıçaqla","yumruq","kəsildi",
     "bağlandı","ləğv","dağıl","sensasiya","gizli","pərdəarxası","dedi-qodu","fırıldaq","aldad","yalan","intriqa","biabırçılıq","rüsvayçılıq","qəzəb","hiddət","üsyan","narazı","narazılıq","dedi-qodu","söz-söhbət","şübhə","şübhəli","qanunsuz","qanun pozuntusu","cinayət işi","şikayət","ittiham olunur","günahlandır","hesabat vermir","gecikib","gecikdirilib","ödənilmir","ödənilməyib","pul yoxdur","maliyyə problem","xəbərsiz","kənarlaşdır","vəzifədən","işdən azad","kontraktı ləğv","itirir","geriləyib","geriləyir","pis nəticə","ən pis","uğursuzluq","rəzalət","faciəvi","qorxulu","təhdid","hədələ","kobud","dalaş","nə baş verir","kim cavab","səssizlik","susur","cavab vermir","açıqlama vermir","yalançı","fərqinə varmır"]
 AZ_WORDS = ["azərbaycan","azərbaycanlı","milli","yığma","federasiya","afba","affa","qarabağ","neftçi","zirə",
     "turan","araz","kəpəz","sumqayıt","şamaxı","qəbələ","bakı","cüdoçumuz","güləşçimiz","boksçumuz","gimnastımız",
@@ -324,13 +324,20 @@ def scrape_one(sc):
             if mi and "judo.az" not in full:
                 pending_img.setdefault(full, abs_url(full, mi.group(1)))
             title, iso = clean_fed_title(inner)
+            summ = ""
+            mh = re.search(r"(?is)<h[1-6][^>]*>(.*?)</h[1-6]>", inner)
+            if mh and len(strip_html(mh.group(1))) >= 8:
+                # Link həm başlıq, həm də mətn daşıyır — başlıq yalnız <h..> hissəsidir, qalanı qısa təsvirdir
+                title = re.sub(r"\s+", " ", strip_html(mh.group(1))).strip()
+                rest_txt, _ = clean_fed_title(inner.replace(mh.group(0), " "))
+                summ = rest_txt[:300]
             if len(title) < 8:
                 continue            # yalnız şəkil olan link — başlıqlı linki gözlə
             seen.add(full)
             thumb = pending_img.get(full, "")
             out.append({
                 "id": "scr_" + stable_id(full),
-                "title": title[:200], "summary": "", "body": "",
+                "title": title[:200], "summary": summ, "body": "",
                 "category": sc["category"] or detect_cat(title, ""), "image": thumb,
                 "author": sc["name"], "link": full, "source": sc["name"],
                 "site": sc["site"], "date": iso, "manual": False,
@@ -1694,7 +1701,9 @@ def enrich(url):
         fed = any(s in url for s in ("judo.az", "agf.az", "olympic.az"))
         raw_img = content_img(h) if "judo.az" in url else (og_image(h) or content_img(h))
         # Federasiya saytlarında <p> qarışıqdır → og:description; digərlərində tam <p> mətni
-        body = (og_desc(h) or body_from_p(h)) if fed else (body_from_p(h) or og_desc(h))
+        bp, od = body_from_p(h), og_desc(h)
+        # Federasiya saytlarında og:description çox vaxt yarımçıq kəsilir — daha uzun (tam) mətni götür
+        body = (bp if len(bp) > len(od) + 40 else (od or bp)) if fed else (bp or od)
         data = {"image": abs_url(url, raw_img), "body": body}
     except Exception:
         data = {"image": "", "body": ""}
@@ -1746,9 +1755,14 @@ def fetch_all():
     with _lock:
         have = {i["id"] for i in LIVE}
         added = 0
+        byid = {i["id"]: i for i in LIVE}
         for it in fetched:
             if it["id"] not in have:
                 LIVE.append(it); have.add(it["id"]); added += 1
+            elif it["id"].startswith("scr_") and byid[it["id"]].get("title") != it["title"]:
+                old = byid[it["id"]]      # köhnə (səhv/uzun) başlığı düzəlt
+                old["title"] = it["title"]; old["summary"] = it.get("summary") or old.get("summary", "")
+                old["category"] = it["category"]
         LIVE.sort(key=lambda x: x["date"], reverse=True)
         # Eyni xəbər müxtəlif mənbələrdə: başlığa görə təkrarları sil (ən yenisini saxla)
         seen, deduped = set(), []
