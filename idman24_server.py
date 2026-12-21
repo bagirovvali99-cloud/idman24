@@ -1654,6 +1654,7 @@ _JUNK_P = re.compile(r"(?i)(whatsapp|telegram|instagram|facebook|youtube|tiktok)
                      r"sosial şəbəkələrdə paylaş|kopyalandı|saytdakı materiallar|istinad (edilməsi )?(vacib|mütləq)|hiperlink|müəllif hüquq|"
                      r"bütün hüquqlar|xəbər lenti|haqqımızda|bizimlə əlaqə|google alqoritm|seçilmişlərə əlavə|şikayətiniz varsa|"
                      r"mətndə səhv|orfoqrafik səhv|ctrl\s*\+\s*enter|baxış sayı|oxunma sayı|etiket(lər)?\s*:|açar sözlər")
+_TAIL_P = re.compile(r"(?i)©|\(c\)\s*20\d\d|ətraflı\s*(\d{1,2}\s+\w+\s+20\d\d|$)|bütün hüquqlar qorunur|all rights reserved")
 def _HEAVY_JUNK(t):
     # bir abzasda 3+ saat (17:30 ...) və ya valyuta məzənnəsi — bu, xəbər lenti/menyu blokudur
     return len(re.findall(r"(?<!\d)\d{1,2}:\d{2}(?!\d)", t)) >= 3 or bool(re.search(r"(USD|EUR|RUB|TRY)\s*[-–:]\s*\d", t))
@@ -1674,7 +1675,12 @@ def body_from_p(h):
             continue
         if _JUNK_P.search(t):
             continue                   # abunə/paylaş/müəllif hüququ kimi kənar sətir
+        if cleaned and _TAIL_P.search(t):
+            break                      # başqa xəbərin anonsu ("... Ətraflı 21 dekabr") və ya sayt altlığı (©)
         cleaned.append(t)
+    # kəsilmə nöqtəsindən əvvəl qalan böyük hərfli qısa sətir — növbəti anonsun başlığıdır
+    while len(cleaned) > 1 and len(cleaned[-1]) < 90 and cleaned[-1] == cleaned[-1].upper():
+        cleaned.pop()
     return "\n\n".join(cleaned[:25])[:6000]
 
 def extract_body(h):
