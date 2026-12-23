@@ -113,7 +113,7 @@ AZ_WORDS = ["azərbaycan","azərbaycanlı","milli","yığma","federasiya","afba"
     "premyer liqa","i liqa","bizimkilər","yerli","ölkəmiz","respublika"]
 
 # İzləmə siyahısı: bu mövzular haqqında mənfi xəbərlər ən yuxarıda göstərilir
-WATCH_WORDS = ["gimnastika","gimnast","agf","qayıbov","qayibov","gayibov","vasileva","vasilyeva",
+WATCH_WORDS = ["gimnastika","gimnast","agf","qayıbov","qayibov","gayibov","vasileva","vasilyeva","gənclər və idman nazirliy",
     "cüdo","cudo","judo","cüdoçu","acf","natiq bağırov","natiq bagirov","rəsullu","resullu"]
 _WATCH_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(w) for w in WATCH_WORDS) + ")")
 
@@ -121,7 +121,7 @@ def detect_watch(title, summary=""):
     return bool(_WATCH_RX.search(((title or "") + " " + (summary or "")[:300]).lower()))
 
 SPOT_TOPICS = [
-    ("qayibov",  re.compile(r"(?<!\w)(?:qayıbov|qayibov|gayibov)")),
+    ("qayibov",  re.compile(r"(?<!\w)(?:qayıbov|qayibov|gayibov|gənclərin naziri|nazirliklə|nazirlik \")")),
     ("vasileva", re.compile(r"(?<!\w)(?:vasileva|vasilyeva)")),
     ("cudo",     re.compile(r"(?<!\w)(?:cüdo|cudo|judo|rəsullu)")),
 ]
@@ -569,6 +569,14 @@ DOS_BODY = {
        "Həmin qərara əsasən, Vasileva 8 il müddətinə FIG-in himayəsi altında keçirilən tədbirlərdən kənarlaşdırılıb və ona ömürlük baş məşqçi vəzifəsi tutmaq qadağan edilib.\n\nTam mətn orijinal mənbədədir.",
     22: "1news.az-ın rus dilində yazdığına görə, iki Azərbaycan idmançısı Astanada keçirilən görmə məhdudiyyətli idmançılar arasında cüdo (paracüdo) üzrə dünya çempionatı öncəsi tibbi təsnifatdan keçə bilməyib.\n\n"
         "Sayt bildirir ki, Tokio-2020 Paralimpiya Oyunlarının qalibi Şahanə Hacıyevada görmə pozuntusu aşkar edilməyib və o, paracüdo yarışlarından ömürlük kənarlaşdırılıb. Əvvəl tam görmə qabiliyyəti olmayan kimi təsnif edilmiş Elnarə Nizamlının isə görmə qabiliyyətinin olduğu müəyyən edilib və o, başqa kateqoriyaya keçirilib.\n\nOrijinal mətn rus dilindədir; tam mətn mənbədədir.",
+    25: "Bolqarıstanın bTV Sport saytı yazır ki, Beynəlxalq Gimnastika Federasiyasının etika fondunun intizam komissiyası Azərbaycanda işləyən bolqarıstanlı məşqçilər Mariana Vasileva və qızı Siyana Vasilevanı gimnastlara qarşı fiziki və psixoloji zorakılığa görə cəzalandırıb.\n\n"
+        "Saytın məlumatına görə, Mariana Vasileva 8 il müddətinə FIG tədbirlərindən kənarlaşdırılıb və ona ömürlük baş məşqçi vəzifəsi tutmaq qadağan edilib. Siyana Vasilevaya da cəza verilib, Azərbaycan federasiyası da sanksiyaya məruz qalıb.\n\nOrijinal mətn bolqar dilindədir; tam mətn mənbədədir.",
+    26: "Bolqarıstanın Marica nəşri yazır ki, Gimnastika Etikası Fondunun intizam komissiyası Azərbaycanda işləmiş iki bolqarıstanlı məşqçini — ana və qızı — gimnastlara qarşı fiziki və psixoloji pis rəftara görə cəzalandırıb.\n\n"
+        "Nəşrin məlumatına görə, anaya çoxillik yarış qadağası və FIG-ə üzv federasiyalarda ömürlük baş məşqçi qadağası verilib; qızına isə gimnastı telefonla vurduğuna görə şərti 18 aylıq cəza kəsilib.\n\nOrijinal mətn bolqar dilindədir; tam mətn mənbədədir.",
+    27: "Rusiyanın \"Sovetski Sport\" nəşri yazır ki, Azərbaycan Gimnastika Federasiyası sabiq baş məşqçi Mariana Vasileva ilə bağlı qalmaqaldan sonra altı ay müddətinə bütün FIG turnirlərindən kənarlaşdırılıb.\n\n"
+        "Nəşrin yazdığına görə, şahidlər onu 2008-2020-ci illərdə gimnastlara qarşı pis rəftarda və hədə-qorxuda ittiham ediblər; GEF-in intizam komissiyası ona 8 illik kənarlaşdırma və ömürlük baş məşqçi qadağası verib.\n\nOrijinal mətn rus dilindədir; tam mətn mənbədədir.",
+    28: "Bolqarıstanın bTV Sport saytı yazır ki, bolqarıstanlı bədii gimnastika məşqçisi Mariana Vasileva gimnastlara qarşı zorakılıq ittihamlarından sonra Azərbaycanın idman nazirinin müavini vəzifəsindən azad edilib.\n\n"
+        "Sayt qeyd edir ki, qızı Siyana Vasileva da idmançılarla pis rəftara görə etika fondunun intizam komissiyasından cəza alıb.\n\nOrijinal mətn bolqar dilindədir; tam mətn mənbədədir.",
     10: "AzPolitika yazır ki, gənclər və idman nazirinin müavini Mariana Vasileva müvafiq sərəncamla vəzifəsindən azad olunub.\n\n"
         "Sayt xatırladır ki, yanvarın əvvəlində mətbuatda onun idmançılara qarşı fiziki zorakılıqda günahlandırıldığı və diskvalifikasiya edildiyi barədə xəbərlər yayılmışdı.\n\n"
         "Məqalədə Vasilevanın tərcümeyi-halı da verilir: 1974-cü ildə Bolqarıstanda doğulub, 2007-ci ildə Azərbaycan Gimnastika Federasiyasına məşqçi kimi dəvət olunub, 2009-cu ildən bədii gimnastika yığmasının baş məşqçisi olub, 2021-ci ilin noyabrında nazir müavini təyin edilib.\n\nTam mətn orijinal mənbədədir.",
@@ -661,6 +669,44 @@ DOSSIER = [
     _dos(23, "Azərbaycanlı cüdoçu Polşaya xəyanətdə ittiham olunur, jurnalist onu müdafiə edir – İDMAN.BİZ-in İCMALI",
          "https://www.idman.biz/en/news/judo/162821", "İdman və Biz", "idman.biz", "2026-10-22T12:49:00+00:00", "Cüdo",
          "https://www.idman.biz/media/2026/10/22/1920x1280/fotojet_81.webp"),
+    _dos(24, "Fərid Qayıbov nazir olandan sonra tender udan \"gənc\" şirkətlər - Siyahı",
+         "https://www.yeniavaz.com/az/news/195731/ferid-qayibov-nazir-olandan-sonra-tender-udan-genc-sirketler-siyahi",
+         "Yeni Avaz", "yeniavaz.com", "2022-06-14T15:47:00+00:00", "Digər",
+         "https://cdn.yeniavaz.com/uploadedfiles/custom/2021/9/7/1/eea1ea1d-5f88-44b4-88f9-f8dba0907059/ferid-qayibov.jpg"),
+    _dos(25, "Bolqarıstanlı məşqçilər gimnastlara zorakılığa görə cəzalandırıldı",
+         "https://btvsport.bg/drugi/nakazaha-balgarski-trenyorki-za-boj-i-tormoz-na-gimnastichki.html",
+         "bTV Sport (Bolqarıstan)", "btvsport.bg", "2024-12-31T12:26:00+00:00", "Gimnastika",
+         "https://cdn.btv.bg/media/images/1200x630/Dec2024/2113472597.png"),
+    _dos(26, "Qalmaqal: bolqar məşqçilər gimnastları telefonla vurub, onlara təzyiq göstəriblər",
+         "https://www.marica.bg/sport/drugi/skandalno-balgarski-trenyorki-udrqli-s-telefon-i-tormozili-gimnastichki",
+         "Marica (Bolqarıstan)", "marica.bg", "2024-12-31T16:30:00+00:00", "Gimnastika"),
+    _dos(27, "Azərbaycan Gimnastika Federasiyası yarım il müddətinə FIG turnirlərindən kənarlaşdırıldı",
+         "https://www.sovsport.ru/gymnastic/news/federacziyu-gimnastiki-azerbajdzhana-otstranili-ot-uchastiya-v-lyubyh-turnirah-fig-na-polgoda",
+         "Sovetski Sport (Rusiya)", "sovsport.ru", "2025-01-01T09:22:00+00:00", "Gimnastika"),
+    _dos(28, "Mariana Vasileva artıq Azərbaycanın idman nazirinin müavini deyil",
+         "https://btvsport.bg/drugi/mariana-vasileva-veche-ne-e-zam-ministar-na-sporta-v-azerbajdzhan.html",
+         "bTV Sport (Bolqarıstan)", "btvsport.bg", "2025-01-16T15:22:00+00:00", "Gimnastika",
+         "https://cdn.btv.bg/media/images/1200x630/Jan2025/2113481682.png"),
+    _dos(29, "O da anası ilə birgə ağır cəza almışdı - İlin məşqçisi seçildi",
+         "https://buta.media/az/idman/36024/o-da-anasi-ile-birge-air-ceza-almisdi-ilin-mesqcisi-secildi/",
+         "Buta.media", "buta.media", "2025-01-17T08:00:00+00:00", "Gimnastika",
+         "https://buta.media/file/articles/2025/01/17/1737098577_2.jpg"),
+    _dos(30, "Nazirlik \"Gənclər Həftəsi\"nə 1 milyondan çox xərc çəkəcək",
+         "https://valyuta.az/news/nazirlik-gencler-heftesine-1-milyondan-cox-xerc-cekecek",
+         "Valyuta.az", "valyuta.az", "2026-02-06T07:19:00+00:00", "Digər",
+         "https://valyuta.az/storage/95170/conversions/01KGRX46R7R74P4HE4VHMEHBKQ-main.webp"),
+    _dos(31, "Son 5 ayda nazirliklə 637 min manatlıq satınalma müqaviləsi imzalayan Surxay Qarayev kimdir?",
+         "https://www.faktinfo.az/news/son-5-ayda-nazirlikle-637-min-manatliq-satinalma-muqavilesi-imzalayan-surxay-qarayev-kimdir",
+         "Faktinfo", "faktinfo.az", "2026-09-29T10:22:00+00:00", "Digər",
+         "https://www.faktinfo.az/uploads/posts/0f8227b16121d9e36b46b27ecbe44170.png"),
+    _dos(32, "Mehriban Əliyevanın Katibliyinin rəisi ilə əlaqələri olan şəxsin şirkətinə 637 minlik tenderlər verilib",
+         "https://www.meydan.tv/az/article/mehriban-%C9%99liyevanin-katibliyinin-r%C9%99isi-il%C9%99-%C9%99laq%C9%99l%C9%99ri-olan-gimnastika-hakiminin-sirk%C9%99tin%C9%99-637-min-manatliq-muqavil%C9%99l%C9%99r-verilib/",
+         "Meydan TV", "meydan.tv", "2026-09-30T10:36:00+00:00", "Gimnastika",
+         "https://www.meydan.tv/wp-content/uploads/044-2.jpg"),
+    _dos(33, "Heydər Əliyev mərkəzləri boş qalıb, gənclərin naziri sosial şəbəkələrdə ulduzluq edir",
+         "https://todaypress.tv/az/tehlil/heyder-eliyev-merkezleri-bos-qalib-genclerin-naziri-sosial-sebekelerde-ulduzluq-edir",
+         "TodayPress (təhlil)", "todaypress.tv", "2026-12-01T08:08:00+00:00", "Digər",
+         "https://todaypress.tv/uploads/news/6b0e833880a5b.webp"),
 ]
 
 # ---- Telegram ilə əlavə olunan xəbərlər və qaralamalar ----
