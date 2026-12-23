@@ -1733,6 +1733,48 @@ def background_enrich():
                 it["image"] = e["image"]
     save_cache()
 
+# ---- Oxşar başlıqlı təkrarlar (eyni hadisəni müxtəlif saytlar fərqli sözlərlə yazır) ----
+_SIM_STOP = {"yeni", "olaca", "üçün", "ilə", "daha", "artıq", "iddia", "video", "foto", "rəsmi", "sonra", "əvvəl",
+             "azərb", "bakı", "idman", "oyun", "matç", "klub", "koman", "bunu", "belə", "kimi", "görə", "haqqı",
+             "etdi", "məğlu", "liqa", "premy", "qazan", "medal", "oldu", "qalib", "kubok", "dünya", "avrop", "çempi",
+             "birin", "turni", "final", "günü", "üzrə", "keçir", "başla", "açıql", "bildi", "edib", "olub", "edəcə"}
+
+def _sim_tokens(title):
+    t = re.sub(r"[^\w\s]", " ", (title or "").lower(), flags=re.U)
+    return {w[:5] for w in t.split() if len(w) >= 4 and w[:5] not in _SIM_STOP}
+
+def _is_similar(a, b):
+    common = len(a & b)
+    if common < 3:
+        return False
+    j = common / float(len(a | b))
+    return (common >= 4 and j >= 0.55) or (common >= 3 and j >= 0.75)
+
+def drop_similar(items):
+    """items tarixə görə (yenidən köhnəyə) sıralıdır. 24 saat ərzində oxşar başlıqlılardan biri qalır."""
+    kept, sigs = [], []      # sigs: (tokens, date, index in kept)
+    for it in items:
+        tok = _sim_tokens(it.get("title")); d = it.get("date") or ""
+        dup = None
+        if len(tok) >= 3:
+            for tk, dk, idx in sigs[-160:]:
+                if _is_similar(tok, tk):
+                    try:
+                        gap = abs((datetime.fromisoformat(dk) - datetime.fromisoformat(d)).total_seconds())
+                    except Exception:
+                        gap = 0
+                    if gap <= 24 * 3600:
+                        dup = idx; break
+        if dup is not None:
+            k = kept[dup]
+            if not k.get("image") and it.get("image"):      # şəkli olanı saxla
+                kept[dup] = it
+            continue
+        kept.append(it)
+        if len(tok) >= 3:
+            sigs.append((tok, d, len(kept) - 1))
+    return kept
+
 # ============================ FETCH (yalnız yeni) ============================
 def _feed_safe(f):
     try:
@@ -1789,6 +1831,7 @@ def fetch_all():
                 seen_img.add(ikey)
             deduped.append(it)
         LIVE = deduped
+        LIVE = drop_similar(LIVE)     # eyni hadisə, fərqli sayt/başlıq — yalnız biri qalsın
         del LIVE[KEEP_MAX:]
         for it in LIVE:  # mövcud şəkilləri saxla
             e = ENRICH.get(it["link"])
