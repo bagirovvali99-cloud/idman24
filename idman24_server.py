@@ -1739,9 +1739,11 @@ _SIM_STOP = {"yeni", "olaca", "üçün", "ilə", "daha", "artıq", "iddia", "vid
              "etdi", "məğlu", "liqa", "premy", "qazan", "medal", "oldu", "qalib", "kubok", "dünya", "avrop", "çempi",
              "birin", "turni", "final", "günü", "üzrə", "keçir", "başla", "açıql", "bildi", "edib", "olub", "edəcə"}
 
+_SIM_STOP4 = {w[:4] for w in _SIM_STOP}
+
 def _sim_tokens(title):
     t = re.sub(r"[^\w\s]", " ", (title or "").lower(), flags=re.U)
-    return {w[:5] for w in t.split() if len(w) >= 4 and w[:5] not in _SIM_STOP}
+    return {w[:4] for w in t.split() if len(w) >= 4 and w[:4] not in _SIM_STOP4}
 
 def _is_similar(a, b):
     common = len(a & b)
